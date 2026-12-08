@@ -1,0 +1,148 @@
+name: Census build
+
+# Build the census manager from the published Nov 5 sections on a hosted runner, and
+# check it scientifically: it must hold the same data and verified metadata as the
+# published census-manager-v2026.11.05, and differ from census-manager-v2026.11.04
+# exactly as the hosted Nov 5 build recorded. The job summary holds the result
+# (aggregate facts only). Nothing is uploaded, cached, released or promoted.
+# See census/README.md.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/census-build.yml'
+      - 'census/**'
+      - 'validation/**'
+      - 'tests/**'
+      - 'scripts/install-r-packages.R'
+      - 'scripts/fetch-census-reference.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: census-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and compare the census manager
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The environment of the hosted Nov 5 build (its input_identity.txt): R, the
+      # dated CRAN snapshot, and the jheem2, locations and distributions commits.
+      R_VERSION: '4.4.2'
+      CRAN_SNAPSHOT_DATE: '2026-10-27'
+      JHEEM2_COMMIT: 2cc6115f76eb195f533b0af5ab638032e730f299
+      LOCATIONS_COMMIT: 2481fc440cf1d981bb1005dd903708a88a528d13
+      DISTRIBUTIONS_COMMIT: 4d71d9644b4439a59210e804520ac8717ae8f079
+
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check out jheem2 at the pinned commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: CIPHER-Epi/jheem2
+          ref: ${{ env.JHEEM2_COMMIT }}
+          path: _deps/jheem2
+          persist-credentials: false
+
+      - name: Check out locations at the pinned commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: tfojo1/locations
+          ref: ${{ env.LOCATIONS_COMMIT }}
+          path: _deps/locations
+          persist-credentials: false
+
+      - name: Check out distributions at the pinned commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: tfojo1/distributions
+          ref: ${{ env.DISTRIBUTIONS_COMMIT }}
+          path: _deps/distributions
+          persist-credentials: false
+
+      - name: Set up R
+        # setup-r v2 as the hosted Nov 5 build resolved it.
+        uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: ${{ env.R_VERSION }}
+          use-public-rspm: true
+
+      - name: Install system tools and R packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y time libcurl4-openssl-dev libssl-dev libxml2-dev
+          Rscript scripts/install-r-packages.R _deps \
+            "https://packagemanager.posit.co/cran/__linux__/noble/$CRAN_SNAPSHOT_DATE"
+
+      - name: Unit tests (synthetic, no data)
+        run: Rscript tests/run.R
+
+      - name: Record the environment
+        id: environment
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/census"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+          mkdir -p "$WORK/candidate"
+          {
+            echo "runner_image=$ImageOS ${ImageVersion:-}"
+            echo "r_version=$(Rscript -e 'cat(format(getRversion()))')"
+            echo "cran_snapshot=$CRAN_SNAPSHOT_DATE"
+            for dep in jheem2:CIPHER-Epi/jheem2 locations:tfojo1/locations distributions:tfojo1/distributions; do
+              name=${dep%%:*}
+              echo "${name}_repository=${dep#*:}"
+              echo "${name}_commit=$(git -C "_deps/$name" rev-parse HEAD)"
+              echo "${name}_version=$(Rscript -e "cat(format(packageVersion('$name')))")"
+            done
+          } > "$WORK/environment.txt"
+          cat "$WORK/environment.txt"
+
+      - name: Download the Nov 5 sections, Nov 4 baseline and Nov 5 manager
+        run: bash scripts/fetch-census-reference.sh "$WORK/inputs"
+
+      - name: Check the inputs against the manifest
+        run: Rscript census/check_inputs.R census/reference/2026-11-05.tsv "$WORK/inputs" "$WORK/inputs.tsv"
+
+      - name: Merge the sections
+        run: |
+          free -h
+          /usr/bin/time -v -o "$WORK/merge-time.txt" \
+            Rscript census/merge.R "$WORK/inputs/sections" "$WORK/candidate/census.manager.rdata"
+          grep -E 'Elapsed|Maximum resident' "$WORK/merge-time.txt"
+
+      - name: Compare with census-manager-v2026.11.05 (expected)
+        run: |
+          /usr/bin/time -v -o "$WORK/compare-expected-time.txt" \
+            Rscript census/compare.R "$WORK/inputs/expected/census.manager.rdata" \
+              "$WORK/candidate/census.manager.rdata" "$WORK/report-expected.json"
+          grep -E 'Elapsed|Maximum resident' "$WORK/compare-expected-time.txt"
+
+      - name: Compare with census-manager-v2026.11.04 (baseline)
+        run: |
+          /usr/bin/time -v -o "$WORK/compare-baseline-time.txt" \
+            Rscript census/compare.R "$WORK/inputs/baseline/census.manager.rdata" \
+              "$WORK/candidate/census.manager.rdata" "$WORK/report-baseline.json"
+          grep -E 'Elapsed|Maximum resident' "$WORK/compare-baseline-time.txt"
+
+      - name: Assess and summarize
+        # Also after a failed download, merge or comparison, to say what did not complete.
+        if: always() && steps.environment.outcome == 'success'
+        env:
+          CODE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set +e
+          Rscript census/assess.R census/reference/2026-11-05-comparisons.json \
+            census/reference/2026-11-05.tsv "$WORK" "$WORK/summary.md"
+          status=$?
+          cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status

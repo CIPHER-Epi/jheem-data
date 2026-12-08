@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "about": "What the census build's two comparisons must find, and the hosted build it reproduces. The input files and their SHA-256 digests are in 2026-11-05.tsv beside this file. Expected outcomes are those the hosted build of census-manager-v2026.11.05 recorded (CANDIDATE.md and validation-evidence.tar.gz on that release).",
+  "source_repository": "tfojo1/jheem_analyses",
+  "hosted_build": {
+    "release": "census-manager-v2026.11.05",
+    "commit": "e843a223ab3b07083e548c5ceaf8ebfee1b43d71",
+    "run": "https://github.com/tfojo1/jheem_analyses/actions/runs/42120108044",
+    "runner_image": "ubuntu24 20261101.360.1",
+    "merge_seconds": 89,
+    "merge_max_rss_kib": 10057000
+  },
+  "comparisons": {
+    "expected": {
+      "title": "Reproduction of census-manager-v2026.11.05",
+      "meaning": "The candidate must hold the same data and verified metadata as the published Nov 5 manager.",
+      "outcome": {
+        "data_identical": true,
+        "metadata_fields": 12,
+        "metadata_differences": [],
+        "structural_checks": 69,
+        "structural_failures": [],
+        "structural_warnings": [],
+        "structural_notices": [],
+        "reference_arrays": 31,
+        "candidate_arrays": 31,
+        "arrays_compared": 31,
+        "array_differences": []
+      }
+    },
+    "baseline": {
+      "title": "Known changes from census-manager-v2026.11.04",
+      "meaning": "The differences from the Nov 4 manager must be exactly those the hosted Nov 5 build recorded against it.",
+      "outcome": {
+        "data_identical": false,
+        "metadata_fields": 12,
+        "metadata_differences": [
+          "details",
+          "url"
+        ],
+        "structural_checks": 69,
+        "structural_failures": [
+          "year 'year' lost values in deaths > census.deaths > census > year__location: 2000, 2020"
+        ],
+        "structural_warnings": [],
+        "structural_notices": [],
+        "reference_arrays": 31,
+        "candidate_arrays": 31,
+        "arrays_compared": 31,
+        "array_differences": [
+          {
+            "path": "deaths > estimate > census.deaths > census > year__location",
+            "changed_cells": 0,
+            "added": {},
+            "removed": {
+              "year": [
+                "2000",
+                "2020"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "consumers": {
+    "SHIELD": "Not run in this repository, which holds no application source. The hosted Nov 5 build started SHIELD with the published Nov 5 manager; a candidate built here has not been checked with SHIELD."
+  }
+}
