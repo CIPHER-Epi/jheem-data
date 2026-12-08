@@ -1,0 +1,39 @@
+name: Verify census release inputs
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'census/reference/2026-11-05.tsv'
+      - 'scripts/fetch-census-reference.sh'
+      - '.github/workflows/verify-census-inputs.yml'
+  pull_request:
+    paths:
+      - 'census/reference/2026-11-05.tsv'
+      - 'scripts/fetch-census-reference.sh'
+      - '.github/workflows/verify-census-inputs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download dated releases and verify their SHA-256 digests
+        run: bash scripts/fetch-census-reference.sh "$RUNNER_TEMP/census-reference"
+      - name: Record verified inputs
+        run: |
+          {
+            echo '## November 5 census reference files'
+            echo 'Each file was downloaded from its original dated GitHub release and matched its recorded SHA-256 digest.'
+            echo
+            echo '| File | Release | SHA-256 |'
+            echo '| --- | --- | --- |'
+            while IFS=$'\t' read -r digest tag path; do
+              printf '| `%s` | `%s` | `%s` |\n' "$path" "$tag" "$digest"
+            done < census/reference/2026-11-05.tsv
+          } >> "$GITHUB_STEP_SUMMARY"

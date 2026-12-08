@@ -1,0 +1,5 @@
+f923cbfb07885eb913695d0412e26ce444f903c429c545d8dd7960b945072c42	census-sections-v2026.11.05	sections/census.manager_section1.rdata
+9846d1448981e01a6830d7bffa6d1249b03f1b010afda99ac76750e482da6928	census-sections-v2026.11.05	sections/census.manager_section2.rdata
+4c853361a75cda1eb03daa2a4b5f3ba796cc61448290ea36247ad912fc370389	census-sections-v2026.11.05	sections/census.manager_section3.rdata
+102d8cdedec835b5b16e56bb62df59aeca7c5de2e73ba4d6413f316744ebdabd	census-manager-v2026.11.04	baseline/census.manager.rdata
+e96e21d882bdb4da6476ab04e9313aa23a0b6d669e8989e54d952b5a01961762	census-manager-v2026.11.05	expected/census.manager.rdata
