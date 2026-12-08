@@ -144,8 +144,9 @@ summary <- c(
           if (is.null(inputs)) "not checked" else
             sprintf("%d of %d files match the recorded SHA-256", sum(inputs$ok == "TRUE"), nrow(inputs))),
   sprintf("| Reproduction of %s | %s %s |", release_link(comparisons$expected$release),
-          mark(reproduced), paste(sprintf("%s %s: %s", vapply(evidence$ok, mark, ""),
-                                          evidence$requirement, evidence$observed),
+          mark(reproduced), paste(c(if (reproduced) "Reproduced:" else "**Not** reproduced:",
+                                    sprintf("%s %s: %s", vapply(evidence$ok, mark, ""),
+                                            evidence$requirement, evidence$observed)),
                                   collapse = "<br>")),
   sprintf("| Known changes from %s | %s %s %s |", release_link(comparisons$baseline$release),
           mark(comparisons$baseline$matches),
