@@ -1,0 +1,58 @@
+# Source import from tfojo1/jheem_analyses (see import/README.md); checked by import/check_source.py.
+# Columns: kind, path (a trailing / covers a directory), reason. Tab-separated.
+# Every file in the import scope that is not listed here is byte-identical to the source.
+source	tfojo1/jheem_analyses@e4adaa4cfc2e68873e9cab1099be05dafda17715
+scope	data_processing/	Manager source: section processing, merges, QA, validation, other managers
+scope	scripts/	Upload and CI helpers and the operator guide
+scope	.github/	Build and promote workflows and release helpers
+shared	commoncode/locations_of_interest.R	Sourced by the syphilis and HIV merges and section scripts
+shared	commoncode/additional_locations_of_interest.R	Sourced by the HIV merge
+shared	applications/EHE/ehe_ontology_mappings.R	Application-owned (blob 0f9f945ae58666381225ce3298664de517e614ec at the source commit); sourced verbatim by the HIV consumer check, which records its digest, and by Ryan White processing. Recheck against the application source at final sync.
+edited	scripts/upload_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
+edited	scripts/upload_hiv_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
+edited	scripts/upload_census_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
+edited	scripts/upload_raw_data.R	Releases go to this repository; publication hold before any release lookup, archive or upload
+edited	scripts/upload_manager_deps.R	Releases go to this repository; publication hold before the first write
+edited	.github/create-releases.sh	Publication hold before the release is created; link to this repository
+edited	scripts/section_provenance.R	Provenance names this checkout and counts commits against origin/main
+edited	.github/workflows/manager-build.yml	Optional inputs.sh/consumers.sh (SHIELD check pending), no checkout-name requirement, publish from main, publication hold on release, artifact and data-quality summary
+edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release and artifacts, and on the data-quality detail in the log and failure summary
+edited	.github/workflows/promote-census-manager.yml	Publication hold; review confirmation covers the application-side SHIELD check
+edited	.github/workflows/promote-hiv-surveillance-manager.yml	Publication hold
+edited	.github/workflows/promote-syphilis-manager.yml	Publication hold
+edited	data_processing/census.manager/summarize_candidate.R	Without consumer reports, the SHIELD check is pending and the build needs review
+edited	data_processing/census.manager/ci/config.sh	Needs-review text covers a pending SHIELD check; runs test_summarize_candidate.R
+edited	data_processing/census.manager/README.md	SHIELD check is pending here
+edited	data_processing/hiv.surveillance.manager/README.md	Builds publish from main
+edited	data_processing/syphilis.manager/section3_cached.census.data.R	Loads the census through the analysis checkout's manager loader (../jheem_analyses/commoncode/cache_manager.R)
+edited	.gitignore	The source's patterns that apply to data manager code, plus data and outputs that scripts write but that are not published here
+edited	scripts/README.md	This repository's address, main, pending SHIELD check, publication hold, OneDrive snapshots stay with the analysis repository
+added	data_processing/census.manager/test_summarize_candidate.R	Tests the pending SHIELD check in the census summary
+added	.github/publication-hold	Kinds of public release this repository may not publish yet
+added	scripts/publication_hold.R	Publication hold for the upload scripts
+added	scripts/ci/publication_cleared.sh	Publication hold for workflows and shell scripts: succeeds only when a kind is explicitly cleared
+added	.github/workflows/source-import-check.yml	Checks this import on pull requests
+kept	.github/workflows/census-build.yml	Already in this repository (November census reproduction)
+kept	.github/workflows/verify-census-inputs.yml	Already in this repository
+kept	scripts/fetch-census-reference.sh	Already in this repository
+kept	scripts/install-r-packages.R	Already in this repository
+excluded:data	data_processing/syphilis.manager/data_quality_fix/operations/	Records of past data-quality fixes: binary backups and outputs with derived case counts. The fix scripts write new ones when run.
+excluded:data	data_processing/hiv.surveillance.manager/age_regroup_state.RData	Serialized derived data, read by nsduh_processing_new.R; written by nsduh.fixing.age.groups.by.state.R. Needs an approved location.
+excluded:data	data_processing/hiv.surveillance.manager/age_regroup_substate_region.RData	Serialized derived data, read by nsduh_processing_new.R; written by nsduh.fixing.age.groups.by.region.R. Needs an approved location.
+excluded:data	data_processing/cdc_atlas/varvals.json	Cached CDC Atlas API response; load_cdc.R downloads it when missing
+excluded:data	data_processing/cdc_atlas/varvals_full.json	Cached CDC Atlas API response, written with varvals.json
+excluded:data	data_processing/ryan.white.data.manager/validation/reports/	Generated reports (output of validation/compare_managers.R)
+excluded:application	data_processing/census.manager/check_consumers.R	SHIELD consumer check: runs application source. Pending here; the application side runs it.
+excluded:application	data_processing/census.manager/ci/inputs.sh	Input of the SHIELD consumer check (applications/SHIELD/data_managers.csv)
+excluded:application	data_processing/census.manager/ci/consumers.sh	Runs the SHIELD consumer check
+excluded:application	data_processing/QA/sync cached data manager.R	Updates the application loader's cache metadata and embeds file-sharing links to manager files
+excluded:application	scripts/snapshot_onedrive_managers.R	Reads the application loader's cache metadata (commoncode)
+excluded:application	.github/workflows/snapshot-onedrive-managers.yml	Runs snapshot_onedrive_managers.R when the application's cache metadata changes
+excluded:application	.github/workflows/test-shield.yml	Application tests (SHIELD)
+excluded:application	.github/workflows/test-manager-cache.yml	Application tests (manager loader)
+excluded:later	.github/workflows/check-jheem2-dev.yml	Data-side scheduled check (jheem2 dev through the HIV build, every 6 hours). Enable here once this repository has the releases the HIV build reads; until then each run would fail.
+added	import/README.md	How this import was made and what is still open
+added	import/manifest.tsv	This list
+added	import/check_source.py	Compares this repository with the source commit
+added	tests/import/test_publication_hold.sh	Upload scripts under the publication hold, with a stub gh
+added	tests/import/test_workflow_hold.R	Workflow steps under the publication hold

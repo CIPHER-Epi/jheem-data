@@ -1,0 +1,23 @@
+# Publication hold for the staged port from tfojo1/jheem_analyses (see import/README.md).
+#
+# Each line below names a kind of public release or CI output that this repository's
+# upload scripts and workflows must not create, replace, retag or delete. Publishing
+# these assets from this repository has not been cleared yet. Dry runs, builds and checks
+# still run; only the publishing step stops. To lift a hold once its assets are
+# cleared, delete its line in a reviewed commit; keep this file in place. If this file is
+# missing, empty or unreadable, every kind is held.
+#
+# sections           section-file releases (scripts/upload_sections.R,
+#                    upload_hiv_sections.R, upload_census_sections.R)
+# raw-data           data-raw releases (scripts/upload_raw_data.R)
+# manager-deps       dependency bundles (scripts/upload_manager_deps.R,
+#                    .github/create-releases.sh)
+# manager-builds     candidate manager releases, build artifacts, and the data-quality
+#                    detail in build summaries (Build * Manager workflows)
+# manager-promotion  *-manager-latest releases (Promote * Manager workflows)
+
+sections
+raw-data
+manager-deps
+manager-builds
+manager-promotion

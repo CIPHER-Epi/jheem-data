@@ -1,0 +1,88 @@
+# Data manager source imported from tfojo1/jheem_analyses
+
+The data manager code in this repository (`data_processing/`, `scripts/`, the build and
+promote workflows in `.github/`) was imported from
+[`tfojo1/jheem_analyses@e4adaa4c`](https://github.com/tfojo1/jheem_analyses/tree/e4adaa4cfc2e68873e9cab1099be05dafda17715)
+at the same paths, so the section scripts, NAS (`Q:`) paths, upload commands and workflow
+names work as they did. [`manifest.tsv`](manifest.tsv) lists every file that was edited
+for the move or left out, with the reason. Every other imported file is byte-identical to
+the source. [`check_source.py`](check_source.py) checks this against the source commit,
+and the **Source import check** workflow runs it on pull requests.
+
+Until the agreed switch, managers are still built, released and promoted in
+`tfojo1/jheem_analyses`, and manager code is edited there.
+
+## Checkout layout
+
+Run scripts from the root of this repository, as before from `jheem_analyses`. Some
+scripts reach into sibling checkouts by relative path, so keep them side by side:
+
+```
+<parent>/
+  jheem-data/       this repository
+  jheem2/           section and merge scripts source ../jheem2/R/HELPERS_array_helpers.R
+  jheem_analyses/   the analysis checkout; its manager loader is used, see below
+```
+
+Syphilis section 3 (`section3_cached.census.data.R`) loads the promoted census manager
+with the analysis checkout's loader, `../jheem_analyses/commoncode/cache_manager.R`. It
+is used only if `load.data.manager.from.cache()` is not already defined in the session.
+The loader reads `../jheem_analyses/commoncode/data_manager_sources.json`, so the census
+comes from the release that file names (now `census-manager-latest` on
+`tfojo1/jheem_analyses`). It keeps downloaded managers in `../jheem_analyses/cached`, or
+else in `<parent>/../cached`: the same places as when the script ran from
+`jheem_analyses`. Section scripts read and write the NAS under `Q_ROOT` (default `Q:`),
+unchanged.
+
+## Publication hold
+
+Publishing section files, raw data, dependency bundles, manager builds and promotions
+from this repository has not been cleared. [`.github/publication-hold`](../.github/publication-hold)
+lists each kind of release that is held:
+
+- The upload scripts (`scripts/upload_*.R`, `.github/create-releases.sh`) check their
+  files as before. `--dry-run` works unchanged. A normal run stops with exit status 3
+  just before its first release write, and nothing is created, moved or deleted. Their
+  releases go to this repository, `CIPHER-Epi/jheem-data`, once their hold is lifted.
+- The build workflows build and check as before, but publish no release or artifact.
+  Their run summary and log leave out the data-quality detail.
+- The promote workflows stop before changing any release.
+
+To lift a hold, delete its line in a reviewed commit and keep the file in place: if
+the file is missing, empty or unreadable, everything is held. `tests/import/` shows each entry
+point stopping at the hold, using a stub `gh` that refuses writes.
+One write is not held: a syphilis build run from `main` may commit an updated
+structural spec (`syphilis_manager_spec.json`, structure only).
+
+## Not yet usable from this repository
+
+- **Build inputs.** The builds read their input releases from this repository:
+  - syphilis: `syphilis-sections-latest`, `data-raw-latest`, `data-managers-latest`
+  - HIV: `hiv-sections-latest`, `data-raw-latest`, `census-manager-latest`, the
+    `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`
+  - census: `census-sections-latest` and the `census-manager-latest` baseline
+
+  None of these exist here yet, so a build stops at its first download.
+- **SHIELD check (census).** SHIELD is application source, so this repository records
+  the check as pending. Each build here therefore needs review, and promoting one
+  requires confirming that the application side has checked it.
+- **Application files these scripts source**, which are not in this repository:
+  - `ryan.white.data.manager.processing.main.R` sources
+    `applications/ryan_white/ryan_white_data_ontology_mappings.R` and
+    `applications/ryan_white/ryan_white_data_cleanup.R`.
+  - `QA/check for mappings.R` sources `commoncode/check_for_needed_mappings.R`.
+  - `pa_viral_suppression/verify_pa_integration_final.R` and some archived scripts
+    source EHE model files.
+- **Serialized inputs left out:** `nsduh_processing_new.R` reads
+  `age_regroup_state.RData` and `age_regroup_substate_region.RData` from
+  `data_processing/hiv.surveillance.manager/`. Those files are not republished here.
+- **The scheduled jheem2 check** (`check-jheem2-dev.yml`) is data-side but not enabled
+  here. It runs the HIV build every six hours, so it waits until this repository has
+  that build's input releases.
+
+## Shared file from the application
+
+`applications/EHE/ehe_ontology_mappings.R` is copied verbatim (source blob
+`0f9f945ae58666381225ce3298664de517e614ec`). The HIV build's consumer check sources it
+and records its digest, and so does Ryan White processing. The application owns it:
+compare it with the application's copy at the final sync.

@@ -1,0 +1,29 @@
+# From tfojo1/jheem_analyses (the patterns that apply to data manager code)
+*.Rproj.user
+.Rproj.user
+*.Rhistory
+*.Ruserdata
+.RData
+Rplots.pdf
+*.csv
+*.png
+*.pptx
+*.html
+local_testing
+cached
+prelim_results
+*.DS_Store
+.positai
+
+# Data and outputs that scripts here write but that are not published from this
+# repository (see import/README.md)
+*.rdata
+*.RData
+*.Rdata
+*.rda
+data_processing/cdc_atlas/varvals*.json
+data_processing/syphilis.manager/data_quality_fix/operations/
+data_processing/ryan.white.data.manager/validation/reports/
+_ci_inputs/
+_ci_outputs/
+_ci_root/

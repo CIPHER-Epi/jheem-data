@@ -1,0 +1,181 @@
+# Every step in .github/workflows that publishes (creates, uploads, moves or deletes a
+# release, or uploads an artifact) is under the publication hold:
+#   - in a build, it runs only when the build's hold step (id: hold, kind manager-builds)
+#     says the kind is not held;
+#   - in a promotion, a hold step (kind manager-promotion) that stops the job comes first.
+# Also: the build and promote workflows run only when dispatched (or called), and while
+# held a build's run summary leaves out the data-quality detail. Each hold step is also
+# run, in a sandbox, against a held, a cleared, a missing, an empty, a directory and an
+# unreadable hold file, and without the helper: only the cleared policy may publish.
+# The one write left open is the syphilis spec commit (a structural spec, not a release).
+# Run from the repository root: Rscript tests/import/test_workflow_hold.R
+library(yaml)
+
+gated <- function(step) grepl("steps.hold.outputs.held == 'false'", step[["if"]] %||% "", fixed = TRUE)
+`%||%` <- function(x, y) if (is.null(x)) y else x
+publishes <- function(step) {
+  run <- step$run %||% ""
+  grepl("gh release (create|upload|delete|edit)", run) ||
+    grepl("^actions/upload-artifact", step$uses %||% "")
+}
+open.writes <- c("build-syphilis-manager.yml" = "Auto-update spec")
+
+check.workflows <- function(dir) {
+  failures <- character()
+  fail <- function(...) failures <<- c(failures, paste0(...))
+  files <- list.files(dir, pattern = "\\.ya?ml$", full.names = TRUE)
+  if (!length(files)) stop("No workflows in ", dir)
+  checked <- 0L
+  for (file in files) {
+    name <- basename(file)
+    workflow <- yaml::read_yaml(file)
+    triggers <- workflow[["on"]] %||% workflow[["TRUE"]]
+    trigger.names <- if (is.list(triggers)) names(triggers) else as.character(triggers)
+    is.build <- grepl("^(build-.*-manager|manager-build)\\.yml$", name)
+    is.promote <- grepl("^promote-.*-manager\\.yml$", name)
+    if ((is.build || is.promote) && length(setdiff(trigger.names, c("workflow_dispatch", "workflow_call"))))
+      fail(name, ": runs on ", paste(trigger.names, collapse = ", "), "; expected dispatch only")
+
+    for (job.name in names(workflow$jobs)) {
+      steps <- workflow$jobs[[job.name]]$steps
+      if (is.null(steps)) next
+      step.names <- vapply(steps, function(s) s$name %||% "", "")
+      hold.build <- which(vapply(steps, function(s) identical(s$id, "hold") &&
+                                   grepl("publication_cleared.sh manager-builds", s$run %||% "", fixed = TRUE), NA))
+      hold.promote <- which(vapply(steps, function(s)
+        grepl("publication_cleared.sh manager-promotion", s$run %||% "", fixed = TRUE) &&
+          grepl("exit 1", s$run %||% "", fixed = TRUE), NA))
+      for (i in seq_along(steps)) {
+        step <- steps[[i]]
+        if (grepl("git push", step$run %||% "", fixed = TRUE) &&
+            !identical(unname(open.writes[name]), step.names[[i]]))
+          fail(name, ": '", step.names[[i]], "' pushes commits")
+        if (!publishes(step)) next
+        checked <- checked + 1L
+        if (is.promote) {
+          if (!length(hold.promote) || hold.promote[[1]] > i)
+            fail(name, ": '", step.names[[i]], "' publishes without a promotion hold step before it")
+        } else if (!length(hold.build) || hold.build[[1]] > i || !gated(step)) {
+          fail(name, ": '", step.names[[i]], "' publishes without the manager-builds hold")
+        }
+      }
+      summary <- Filter(function(s) identical(s$name, "Summarize candidate for review"), steps)
+      for (s in summary) {
+        if (!grepl("/^## Data quality$/,/^## Scope$/", s$run, fixed = TRUE) ||
+            !identical(s$env$HELD, "${{ steps.hold.outputs.held }}"))
+          fail(name, ": the run summary does not leave out the data-quality detail while held")
+      }
+    }
+  }
+  # The syphilis build prints its validation report (with the data-quality detail) to
+  # the log and, on failure, to the summary: while held, only the structural part.
+  syphilis <- file.path(dir, "build-syphilis-manager.yml")
+  if (file.exists(syphilis)) {
+    steps <- yaml::read_yaml(syphilis)$jobs$build$steps
+    step <- function(name) Filter(function(s) identical(s$name, name), steps)[[1]]
+    validate <- step("Validate structure"); failure <- step("Summarize the failure")
+    if (!identical(validate$env$HELD, "${{ steps.hold.outputs.held }}") ||
+        !grepl("sed '/^=== DATA QUALITY REPORT ===/,$d'", validate$run, fixed = TRUE) ||
+        !identical(failure$env$HELD, "${{ steps.hold.outputs.held }}") ||
+        !grepl("validation_structural.txt", failure$run, fixed = TRUE))
+      fail("build-syphilis-manager.yml: the validation log or failure summary shows the data-quality detail while held")
+  }
+  list(failures = failures, checked = checked, files = length(files))
+}
+
+# Run a hold step's script in a sandbox repository root holding the helper and a policy.
+# Returns "publish" if the step lets publishing go ahead (a build step writes held=false;
+# a promotion step exits 0), "held" if not.
+policies <- c("held", "cleared", "missing", "empty", "directory", "unreadable", "no-helper")
+run.hold.step <- function(script, policy) {
+  box <- tempfile("hold-step-"); dir.create(file.path(box, ".github"), recursive = TRUE)
+  if (policy != "no-helper") {
+    dir.create(file.path(box, "scripts", "ci"), recursive = TRUE)
+    file.copy("scripts/ci/publication_cleared.sh", file.path(box, "scripts", "ci"))
+  }
+  hold <- file.path(box, ".github", "publication-hold")
+  switch(policy,
+         held = file.copy(".github/publication-hold", hold),
+         cleared = , "no-helper" = writeLines("# every hold lifted (test fixture)", hold),
+         missing = NULL,
+         empty = file.create(hold),
+         directory = dir.create(hold),
+         unreadable = { writeLines("sections", hold); Sys.chmod(hold, "000") })
+  on.exit({ Sys.chmod(hold, "600"); unlink(box, recursive = TRUE) })
+  writeLines(script, step <- file.path(box, "step.sh"))
+  output <- file.path(box, "output"); file.create(output)
+  status <- withr.env(system2("bash", c("-e", shQuote(step)), stdout = FALSE, stderr = FALSE),
+                      GITHUB_OUTPUT = output, GITHUB_STEP_SUMMARY = file.path(box, "summary"),
+                      LATEST_TAG = "example-latest", box = box)
+  held.line <- readLines(output, warn = FALSE)
+  if (any(held.line == "held=true") || any(held.line == "held=false")) {
+    if (status == 0L && identical(held.line, "held=false")) "publish" else "held"
+  } else if (status == 0L) "publish" else "held"
+}
+withr.env <- function(expr, ..., box) {
+  vars <- c(...); old <- Sys.getenv(c(names(vars), "PUBLICATION_HOLD_FILE"), unset = NA)
+  Sys.unsetenv("PUBLICATION_HOLD_FILE"); do.call(Sys.setenv, as.list(vars))
+  here <- getwd(); setwd(box)
+  on.exit({ setwd(here); for (n in names(old)) if (is.na(old[[n]])) Sys.unsetenv(n) else
+    do.call(Sys.setenv, setNames(list(old[[n]]), n)) })
+  expr
+}
+unreadable.testable <- local({
+  f <- tempfile(); writeLines("x", f); Sys.chmod(f, "000")
+  ok <- file.access(f, 4) != 0; Sys.chmod(f, "600"); unlink(f); ok
+})
+check.hold.steps <- function(steps) {
+  problems <- character()
+  for (name in names(steps)) for (policy in policies) {
+    if (policy == "unreadable" && !unreadable.testable) next
+    outcome <- run.hold.step(steps[[name]], policy)
+    expected <- if (policy == "cleared") "publish" else "held"
+    if (!identical(outcome, expected))
+      problems <- c(problems, sprintf("%s with a %s hold file: %s, expected %s", name, policy, outcome, expected))
+  }
+  problems
+}
+hold.steps <- list()
+for (file in list.files(".github/workflows", pattern = "\\.ya?ml$", full.names = TRUE)) {
+  for (job in yaml::read_yaml(file)$jobs) for (step in job$steps) {
+    if (grepl("publication_cleared.sh", step$run %||% "", fixed = TRUE))
+      hold.steps[[basename(file)]] <- step$run
+  }
+}
+
+result <- check.workflows(".github/workflows")
+if (length(hold.steps) != 5L) result$failures <- c(result$failures,
+  sprintf("found %d workflow hold steps; expected 5", length(hold.steps)))
+result$failures <- c(result$failures, check.hold.steps(hold.steps))
+# Negative control: a caller that counts only a listed kind as held, and so takes a read
+# error or a missing helper for clearance, must be caught.
+lenient <- paste('bash scripts/ci/publication_cleared.sh manager-builds || status=$?',
+                 'if [[ "${status:-0}" -eq 1 ]]; then echo "held=true" >> "$GITHUB_OUTPUT";',
+                 'else echo "held=false" >> "$GITHUB_OUTPUT"; fi', sep = "\n")
+if (!length(check.hold.steps(list(lenient = lenient))))
+  result$failures <- c(result$failures, "negative control: a caller that treats read errors as clearance was not caught")
+# Build: an artifact and a release (2); syphilis build: two artifacts and a release (3);
+# each promotion: one step that deletes and recreates the latest release (3).
+if (result$checked != 8L) result$failures <- c(result$failures,
+  sprintf("found %d publishing steps; expected 8", result$checked))
+
+# Negative control: the same workflows with one gate removed must fail.
+control <- tempfile("workflows-"); dir.create(control)
+invisible(file.copy(list.files(".github/workflows", full.names = TRUE), control))
+build <- file.path(control, "manager-build.yml")
+text <- readLines(build)
+gate <- grep("if: always() && steps.hold.outputs.held == 'false'", text, fixed = TRUE)
+stopifnot(length(gate) == 1L)
+text[gate] <- "        if: always()"
+writeLines(text, build)
+if (!length(check.workflows(control)$failures))
+  result$failures <- c(result$failures, "negative control: an ungated artifact upload was not caught")
+
+if (length(result$failures)) {
+  cat(paste0("FAIL ", result$failures, "\n"), sep = "")
+  quit(save = "no", status = 1L)
+}
+cat(sprintf(paste("Workflow publication hold checks passed (%d publishing steps in %d workflows; %d hold steps",
+                  "run against %d policies%s; both negative controls caught)\n"),
+            result$checked, result$files, length(hold.steps),
+            length(policies) - !unreadable.testable, if (unreadable.testable) "" else ", unreadable skipped as root"))
