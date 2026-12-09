@@ -38,7 +38,9 @@ shared-write contract without loading real manager files.
 - **Structure and values against the promoted census** (`validate_candidate.R` and the
   value-delta and reproduction tools in `../validation/`, shared with the HIV build): removed or added outcomes, sources, ontologies, and dimension values, and
   which arrays' values changed.
-- **SHIELD starts** (`check_consumers.R`): the SHIELD model is started in recorded mode,
+- **SHIELD starts** (`check_consumers.R`; application side, so **pending** in
+  CIPHER-Epi/jheem-data, which has no application source: the application side runs it on
+  the candidate's SHA-256 before promotion): the SHIELD model is started in recorded mode,
   offline, with the candidate census and the syphilis release in
   `applications/SHIELD/data_managers.csv`; its specification is compiled and one
   location's engine (Baltimore) is built, which builds its kernel from the census data. The same check on the promoted census is a
@@ -49,7 +51,7 @@ shared-write contract without loading real manager files.
 
 `summarize_candidate.R` turns these into the release notes and `build_status.json`. A
 build **needs review** when it removes structure the promoted census has or SHIELD doesn't
-start with it; it is then published as a pre-release, and promotion requires confirming
+start with it (or hasn't been checked with it yet); it is then published as a pre-release, and promotion requires confirming
 the changes are intended.
 
 ## Scope

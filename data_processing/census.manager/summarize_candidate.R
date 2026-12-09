@@ -9,20 +9,30 @@
 # Stops if the control failed: then the check itself is broken, and the candidate's
 # result says nothing. Otherwise a build needs review when it removes structure or
 # SHIELD doesn't start with it.
+# A build without application source has neither consumer report: SHIELD is then checked
+# by the application side, and the summary records that check as pending. Until that
+# check is recorded, the build needs review, so promoting it still asks for confirmation.
+# One report without the other is an error.
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 2L) stop("Usage: Rscript summarize_candidate.R <output-directory> <baseline-release>")
 baseline.label <- paste0("`", args[[2]], "`")
 read.report <- function(name) jsonlite::read_json(file.path(args[[1]], name))
 active <- read.report("active_baseline_report.json")
-control <- read.report("consumer_baseline_report.json")
-consumer <- read.report("consumer_candidate_report.json")
-if (!isTRUE(control$passed)) {
+consumer.reports <- file.exists(file.path(args[[1]], c("consumer_baseline_report.json",
+                                                       "consumer_candidate_report.json")))
+if (xor(consumer.reports[[1]], consumer.reports[[2]]))
+  stop("Only one of consumer_baseline_report.json and consumer_candidate_report.json exists")
+consumer.checked <- all(consumer.reports)
+control <- if (consumer.checked) read.report("consumer_baseline_report.json")
+consumer <- if (consumer.checked) read.report("consumer_candidate_report.json")
+if (consumer.checked && !isTRUE(control$passed)) {
   stop("The SHIELD consumer check failed on the baseline census ", args[[2]],
        ", so it can't judge this build; see consumer_baseline_report.json")
 }
 removes.structure <- !isTRUE(active$passed)
-breaks.consumer <- !isTRUE(consumer$passed)
-needs.review <- removes.structure || breaks.consumer
+breaks.consumer <- consumer.checked && !isTRUE(consumer$passed)
+consumer.pending <- !consumer.checked
+needs.review <- removes.structure || breaks.consumer || consumer.pending
 metadata.matches <- unlist(active$reproduction$metadata_matches)
 metadata.differences <- names(metadata.matches)[!metadata.matches]
 MAX.ITEMS <- 50L
@@ -106,6 +116,8 @@ text <- c(
   if (breaks.consumer) c(
     sprintf("**Needs review:** the SHIELD model does not start with this census (%s); it does with %s.",
             consumer$location, baseline.label), "") else NULL,
+  if (consumer.pending) c(
+    "**Needs review:** the SHIELD consumer check has not been run on this build; the application side runs it.", "") else NULL,
   if (needs.review) c("Promoting this build requires confirming these changes are intended.", "") else NULL,
   "Build candidate only: no promoted census or latest alias has changed.",
   paste0("Compared against ", baseline.label, "."), "",
@@ -119,14 +131,20 @@ text <- c(
           format(active$value_delta$changed_overlap_cells, big.mark = ",")),
   sprintf("- Metadata fields that differ: %s.",
           if (length(metadata.differences)) paste0("`", metadata.differences, "`", collapse = ", ") else "none"),
-  sprintf("- SHIELD consumer check (%s, with `%s`): %s.", consumer$location, consumer$syphilis$tag,
-          if (breaks.consumer) "**failed**" else "passed"),
+  if (consumer.checked)
+    sprintf("- SHIELD consumer check (%s, with `%s`): %s.", consumer$location, consumer$syphilis$tag,
+            if (breaks.consumer) "**failed**" else "passed")
+  else "- SHIELD consumer check: **pending**; it is run by the application side on this candidate.",
   "", "## SHIELD consumer check", "",
-  "The SHIELD model is started in recorded mode with this census and the syphilis release",
-  "SHIELD declares: its specification is compiled and one location's engine is built.",
-  "The same check on the baseline census is the control.", "",
-  "This build:", "", consumer.lines(consumer), "",
-  paste0("Baseline ", baseline.label, ":"), "", consumer.lines(control), "",
+  if (consumer.checked) c(
+    "The SHIELD model is started in recorded mode with this census and the syphilis release",
+    "SHIELD declares: its specification is compiled and one location's engine is built.",
+    "The same check on the baseline census is the control.", "",
+    "This build:", "", consumer.lines(consumer), "",
+    paste0("Baseline ", baseline.label, ":"), "", consumer.lines(control), "")
+  else c(
+    "Not run here: this build has no application source. The application side checks this",
+    "candidate (by its SHA-256 below) and the baseline with SHIELD before it is promoted.", ""),
   "## Structural changes", "",
   if (!length(active$failures) && !length(active$warnings) && !length(active$notices))
     c("No structural changes from the baseline.", "") else NULL,
@@ -154,7 +172,8 @@ jsonlite::write_json(list(
   schema_version = 1L,
   needs_review = needs.review,
   structural_failures = active$n_failed,
-  consumer_check_passed = !breaks.consumer,
+  consumer_check = if (consumer.checked) "local" else "pending",
+  consumer_check_passed = if (consumer.checked) !breaks.consumer else NULL,
   additions = length(active$warnings) + length(active$notices),
   arrays_with_value_differences = active$value_delta$arrays_with_differences,
   data_identical_to_baseline = isTRUE(active$reproduction$data_identical),

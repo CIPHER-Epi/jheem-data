@@ -2,6 +2,15 @@
 
 Scripts and workflows for building, validating, and publishing data managers.
 
+> **In this repository (CIPHER-Epi/jheem-data), before the agreed switch.** This code
+> was imported from `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md).
+> Publishing from here is **on hold** until it is cleared (`.github/publication-hold`):
+> the upload scripts stop before they create, move or delete a release (`--dry-run`
+> still works), builds publish no release or artifact, and promotion stops. The builds
+> also read input releases (raw data, dependencies, promoted managers) that this
+> repository does not have yet. Until the switch, releases are built and promoted in
+> `tfojo1/jheem_analyses`.
+
 ## How It Works
 
 1. **Sections** are built (locally or via CI) and uploaded to a GitHub Release
@@ -52,7 +61,7 @@ Go to **Actions > Build Syphilis Manager > Run workflow** on GitHub, or:
 
 ```bash
 gh workflow run "Build Syphilis Manager" \
-  --repo tfojo1/jheem_analyses \
+  --repo CIPHER-Epi/jheem-data \
   -f sections_release_tag=syphilis-sections-latest \
   -f raw_data_release_tag=data-raw-v2026.03.10 \
   -f deps_release_tag=data-managers-v2026.03.10
@@ -62,7 +71,7 @@ Additive structure changes (new outcomes, years, or stratifications) regenerate 
 automatically. If the validation reports a regression (something removed or changed) and
 the change is intentional, re-run with `force_update_spec=true`. Either way, the updated
 spec is committed and the release notes include a summary of what changed. Only builds
-run from `master` publish a release or change the spec; a build from another branch is a
+run from `main` publish a release or change the spec; a build from another branch is a
 check.
 
 ### Reading the Build Results
@@ -95,7 +104,7 @@ After reviewing the quality report:
 
 ```bash
 gh workflow run "Promote Syphilis Manager" \
-  --repo tfojo1/jheem_analyses \
+  --repo CIPHER-Epi/jheem-data \
   -f release_tag=syphilis-manager-v2026.03.11
 ```
 
@@ -124,7 +133,7 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
 3. **Build:** go to **Actions > Build HIV Surveillance Manager > Run workflow**, or:
 
    ```bash
-   gh workflow run "Build HIV Surveillance Manager" --repo tfojo1/jheem_analyses
+   gh workflow run "Build HIV Surveillance Manager" --repo CIPHER-Epi/jheem-data
    ```
 
    The inputs work like the syphilis build: sections (default `hiv-sections-latest`),
@@ -150,13 +159,13 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    manager has (an outcome, source, or stratification), the release is marked
    **Needs review** and listed as a pre-release. The build fails only if the merge
    itself errors or a common query stops working. Runs from branches other than
-   `master` check everything but don't publish.
+   `main` check everything but don't publish.
 
 4. **Promote:** after reviewing the notes,
 
    ```bash
    gh workflow run "Promote HIV Surveillance Manager" \
-     --repo tfojo1/jheem_analyses \
+     --repo CIPHER-Epi/jheem-data \
      -f release_tag=hiv-surveillance-manager-v2026.09.25
    ```
 
@@ -171,7 +180,7 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    the HIV manager from `Q:/data_managers/`, and CI doesn't write there:
 
    ```bash
-   gh release download hiv-surveillance-manager-latest --repo tfojo1/jheem_analyses \
+   gh release download hiv-surveillance-manager-latest --repo CIPHER-Epi/jheem-data \
      --pattern surveillance.manager.rdata --dir Q:/data_managers --clobber
    ```
 
@@ -211,7 +220,7 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
 3. **Build:** go to **Actions > Build Census Manager > Run workflow**, or:
 
    ```bash
-   gh workflow run "Build Census Manager" --repo tfojo1/jheem_analyses
+   gh workflow run "Build Census Manager" --repo CIPHER-Epi/jheem-data
    ```
 
    The inputs are the sections (default `census-sections-latest`), the census to compare
@@ -221,22 +230,23 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
    - **Structural changes** compared with the promoted census: every removed or added
      outcome, source, ontology, stratification, or dimension value.
    - **Value changes**: each array whose values changed, with the number of changed cells.
-   - **SHIELD check**: whether the SHIELD model still starts with this census (its
-     specification compiles and a Baltimore engine builds), using the syphilis release in
-     `applications/SHIELD/data_managers.csv`. The same check runs on the promoted census
-     as a control.
+   - **SHIELD check**: **pending**. SHIELD is application source, so this repository
+     does not run it. The application side checks the candidate (by its SHA-256) and the
+     promoted census with SHIELD before it is promoted, and the release records the check
+     as pending until then.
    - **Data quality report**: the same missing-value and dimension checks as the other
      builds. Accepted issues can be listed in `data_processing/census.manager/known_issues.json`.
 
-   If the build removes something the promoted census has, or SHIELD doesn't start with it,
-   the release is marked **Needs review** and listed as a pre-release. Runs from branches
-   other than `master` check everything but don't publish.
+   If the build removes something the promoted census has, or SHIELD doesn't start with it
+   (or hasn't been checked with it yet, as for every build here), the release is marked
+   **Needs review** and listed as a pre-release. Runs from branches other than `main`
+   check everything but don't publish.
 
 4. **Promote:** after reviewing the notes,
 
    ```bash
    gh workflow run "Promote Census Manager" \
-     --repo tfojo1/jheem_analyses \
+     --repo CIPHER-Epi/jheem-data \
      -f release_tag=census-manager-v2026.10.23
    ```
 
@@ -256,6 +266,10 @@ new census then, change the line to the new dated release.
 More detail on the census build: `data_processing/census.manager/README.md`.
 
 ## Copies of OneDrive Managers
+
+*The Snapshot OneDrive Managers workflow and `scripts/snapshot_onedrive_managers.R` stay
+with the analysis repository, which holds the cache metadata they read; they are not in
+this repository.*
 
 Managers published through the OneDrive cache (Ryan White, Medicaid) are replaced
 in place by each update. The **Snapshot OneDrive Managers** workflow keeps a copy of each
@@ -311,7 +325,7 @@ Rscript scripts/upload_manager_deps.R /mnt/jheem_nas_share
 The upload scripts take the NAS root as their first argument. All of these scripts require the `gh` CLI.
 
 Each section upload also attaches `provenance.json`, recording where the upload ran from:
-the commit and branch of the jheem_analyses checkout, its uncommitted changes under
+the commit and branch of the jheem-data checkout, its uncommitted changes under
 `data_processing/` and `commoncode/`, and the R, jheem2, locations, and distributions
 versions installed. Run the upload from the checkout that built the sections. The record
 describes the upload; a section built earlier, with other code, shows that only in its

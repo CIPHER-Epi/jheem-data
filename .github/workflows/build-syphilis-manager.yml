@@ -48,6 +48,19 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check the publication hold
+        # .github/publication-hold: while 'manager-builds' is held, this build publishes no
+        # release or artifact.
+        id: hold
+        run: |
+          if bash scripts/ci/publication_hold.sh manager-builds; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Publication hold (manager-builds): no release or artifact is published from this build; see .github/publication-hold"
+            echo "> **Publication hold** (\`manager-builds\`): this build publishes no release or artifact from this repository yet; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "held=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout jheem2
         uses: actions/checkout@v4
         with:
@@ -247,9 +260,9 @@ jobs:
           fi
 
       - name: Auto-update spec
-        # Only master builds change the spec; builds from other branches are checks.
+        # Only main builds change the spec; builds from other branches are checks.
         if: >-
-          github.ref == 'refs/heads/master' &&
+          github.ref == 'refs/heads/main' &&
           (steps.validation.outputs.spec_action == 'auto_update' ||
           steps.validation.outputs.spec_action == 'force_update')
         run: |
@@ -279,7 +292,8 @@ jobs:
             _ci_outputs/validation_report.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build artifacts
-        if: always()
+        # Not while 'manager-builds' is held (.github/publication-hold).
+        if: always() && steps.hold.outputs.held == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: syphilis-manager-build
@@ -292,7 +306,7 @@ jobs:
 
       # A check from another branch publishes nothing, so keep its manager to compare.
       - name: Upload candidate manager
-        if: success() && github.ref != 'refs/heads/master'
+        if: success() && github.ref != 'refs/heads/main' && steps.hold.outputs.held == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: syphilis-manager-candidate
@@ -300,8 +314,9 @@ jobs:
           retention-days: 14
 
       - name: Create versioned release
-        # Runs from other branches are checks only and never publish.
-        if: success() && github.ref == 'refs/heads/master'
+        # Runs from other branches are checks only and never publish; nor does any run
+        # while 'manager-builds' is held (.github/publication-hold).
+        if: success() && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

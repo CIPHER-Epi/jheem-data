@@ -21,6 +21,25 @@ jobs:
       REQUESTED_TAG: ${{ inputs.release_tag }}
       LATEST_TAG: syphilis-manager-latest
     steps:
+      - name: Check out the publication hold
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/publication-hold
+            scripts/ci/publication_hold.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check the publication hold
+        # .github/publication-hold: while 'manager-promotion' is held, nothing is promoted
+        # and no release is created, moved or deleted.
+        run: |
+          if bash scripts/ci/publication_hold.sh manager-promotion; then
+            echo "::error::Publication hold (manager-promotion): promoting to $LATEST_TAG from this repository has not been cleared yet; see .github/publication-hold. Nothing was changed."
+            echo "**Publication hold** (\`manager-promotion\`): nothing was promoted; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
       - name: Validate release exists
         run: |
           set -euo pipefail

@@ -19,7 +19,9 @@
 #
 # Requires: gh CLI installed and authenticated; the digest and jsonlite R packages
 
-REPO <- "tfojo1/jheem_analyses"
+# This repository, where releases from this clone go. Publishing is on hold until
+# cleared (.github/publication-hold); see stop.if.publication.held() below.
+REPO <- "CIPHER-Epi/jheem-data"
 LATEST_TAG <- "syphilis-sections-latest"
 SECTION_FILES <- paste0("syphilis.manager_section", 1:4, ".rdata")
 
@@ -50,6 +52,7 @@ for (package in c("digest", "jsonlite")) {
 # provenance.json: where this upload ran from (scripts/section_provenance.R)
 script_dir <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
 source(file.path(script_dir, "section_provenance.R"))
+source(file.path(script_dir, "publication_hold.R"))
 
 # --- Check gh CLI ---
 if (!dry.run && system2("gh", "--version", stdout = FALSE, stderr = FALSE) != 0) {
@@ -130,6 +133,8 @@ if (dry.run) {
     cat("\nDry run: nothing uploaded.\n")
     quit(status = 0)
 }
+
+stop.if.publication.held("sections", script_dir, "syphilis sections", REPO)
 
 create.release <- function(tag, title, notes) {
     notes_file <- file.path(staging_dir, paste0(tag, "_notes.md"))

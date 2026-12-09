@@ -19,7 +19,9 @@
 #
 # Requires: gh CLI installed and authenticated
 
-REPO <- "tfojo1/jheem_analyses"
+# This repository, where releases from this clone go. Publishing is on hold until
+# cleared (.github/publication-hold); see stop.if.publication.held() below.
+REPO <- "CIPHER-Epi/jheem-data"
 TAG_PREFIX <- "data-managers"
 
 # Files to include (paths relative to NAS root)
@@ -69,6 +71,10 @@ for (i in seq_along(DEP_FILES)) {
 if (any(missing)) {
     stop("Missing files:\n  ", paste(DEP_FILES[missing], collapse = "\n  "))
 }
+
+script_dir <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
+source(file.path(script_dir, "publication_hold.R"))
+stop.if.publication.held("manager-deps", script_dir, paste("dependency release", release_tag), REPO)
 
 # --- Upload ---
 cat("\nCreating release:", release_tag, "\n")

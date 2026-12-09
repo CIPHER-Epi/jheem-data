@@ -2,7 +2,8 @@
 
 #Load the census manager to get population data that is clean and processed
 #This is the promoted census (census-manager-latest); add release.tag = "census-manager-v..." to use another
-if (!exists("load.data.manager.from.cache")) source('commoncode/cache_manager.R')
+# The manager loader is part of the analysis checkout, next to this one (import/README.md)
+if (!exists("load.data.manager.from.cache")) source('../jheem_analyses/commoncode/cache_manager.R')
 census.manager = load.data.manager.from.cache("census.manager.rdata")
 
 

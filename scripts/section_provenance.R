@@ -1,4 +1,4 @@
-# Record where a section upload came from: the jheem_analyses checkout it ran from
+# Record where a section upload came from: the jheem-data checkout it ran from
 # (commit, branch, uncommitted changes under data_processing/ and commoncode/) and the
 # R and package versions installed. The section upload scripts source this and attach
 # the result to each section release as provenance.json.
@@ -40,11 +40,11 @@ checkout.provenance <- function(repo) {
                     note = "git not available: commit read from .git; uncommitted changes unknown"))
     }
     changes <- git("status", "--porcelain", "--", "data_processing", "commoncode")
-    ahead <- git("rev-list", "--count", "origin/master..HEAD")
+    ahead <- git("rev-list", "--count", "origin/main..HEAD")
     list(commit = commit,
          branch = git("rev-parse", "--abbrev-ref", "HEAD"),
          commit_date = git("log", "-1", "--format=%cI"),
-         commits_not_on_origin_master = if (is.null(ahead)) NULL else as.integer(ahead),
+         commits_not_on_origin_main = if (is.null(ahead)) NULL else as.integer(ahead),
          uncommitted_changes = if (is.null(changes)) NULL else I(head(changes, 100)),
          uncommitted_change_count = if (is.null(changes)) NULL else length(changes))
 }
@@ -61,7 +61,7 @@ package.provenance <- function(name) {
 utc.time <- function(time) format(time, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 
 # Writes provenance.json to out_file and returns a one-line summary for release notes.
-# repo is the jheem_analyses checkout the upload script runs from.
+# repo is the jheem-data checkout the upload script runs from.
 write.section.provenance <- function(manager, section_dir, files, digests, out_file, repo) {
     repo <- normalizePath(repo, mustWork = FALSE)
     paths <- file.path(section_dir, files)
@@ -98,7 +98,7 @@ write.section.provenance <- function(manager, section_dir, files, digests, out_f
             paste0(", ", checkout$uncommitted_change_count,
                    " uncommitted change(s) under `data_processing/` or `commoncode/`")
         }
-        paste0("jheem_analyses `", substr(checkout$commit, 1, 8), "`", branch, changes)
+        paste0("jheem-data `", substr(checkout$commit, 1, 8), "`", branch, changes)
     }
     jheem2 <- record$packages$jheem2
     jheem2.text <- if (is.null(jheem2)) "jheem2 not installed" else

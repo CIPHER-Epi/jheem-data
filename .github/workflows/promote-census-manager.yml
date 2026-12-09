@@ -10,7 +10,7 @@ on:
         default: ''
         type: string
       reviewed_changes:
-        description: 'I have reviewed this build''s structural removals and SHIELD check and they are intended (only needed when the release says "Needs review")'
+        description: 'I have reviewed this build''s structural removals, and the application-side SHIELD check of this candidate has passed (only needed when the release says "Needs review"; a build here records that check as pending)'
         required: false
         default: false
         type: boolean
@@ -27,6 +27,25 @@ jobs:
       REVIEWED_CHANGES: ${{ inputs.reviewed_changes }}
       LATEST_TAG: census-manager-latest
     steps:
+      - name: Check out the publication hold
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/publication-hold
+            scripts/ci/publication_hold.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check the publication hold
+        # .github/publication-hold: while 'manager-promotion' is held, nothing is promoted
+        # and no release is created, moved or deleted.
+        run: |
+          if bash scripts/ci/publication_hold.sh manager-promotion; then
+            echo "::error::Publication hold (manager-promotion): promoting to $LATEST_TAG from this repository has not been cleared yet; see .github/publication-hold. Nothing was changed."
+            echo "**Publication hold** (\`manager-promotion\`): nothing was promoted; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
       - name: Validate release exists
         run: |
           set -euo pipefail
@@ -69,8 +88,9 @@ jobs:
           if [[ -f _assets/build_status.json ]] && \
              [[ "$(jq -r '.needs_review' _assets/build_status.json)" == "true" ]] && \
              [[ "$REVIEWED_CHANGES" != "true" ]]; then
-            echo "ERROR: $RELEASE_TAG removes structure present in the promoted census, or SHIELD does not start with it."
-            echo "Review its release notes, then re-run with the review box ticked."
+            echo "ERROR: $RELEASE_TAG removes structure present in the promoted census, or SHIELD does not start with it,"
+            echo "or SHIELD has not been checked with it yet (built here, the check is pending: the application side runs it)."
+            echo "Review its release notes and confirm the SHIELD check, then re-run with the review box ticked."
             exit 1
           fi
           echo "Downloaded assets:"

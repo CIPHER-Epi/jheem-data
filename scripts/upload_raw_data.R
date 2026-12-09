@@ -13,7 +13,9 @@
 #
 # Requires: gh CLI installed and authenticated (https://cli.github.com/)
 
-REPO <- "tfojo1/jheem_analyses"
+# This repository, where releases from this clone go. Publishing is on hold until
+# cleared (.github/publication-hold); see stop.if.publication.held() below.
+REPO <- "CIPHER-Epi/jheem-data"
 TAG_PREFIX <- "data-raw"
 
 # --- Parse arguments ---
@@ -33,6 +35,11 @@ data_raw <- file.path(nas_root, "data_raw")
 if (!dir.exists(data_raw)) {
     stop("data_raw directory not found at: ", data_raw)
 }
+
+# Before any release lookup, archive or upload
+script_dir <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
+source(file.path(script_dir, "publication_hold.R"))
+stop.if.publication.held("raw-data", script_dir, paste("raw data release", release_tag), REPO)
 
 # --- Check gh CLI ---
 if (system2("gh", "--version", stdout = FALSE, stderr = FALSE) != 0) {

@@ -75,6 +75,14 @@ if [[ $DRY_RUN -eq 1 ]]; then
   exit 0
 fi
 
+# Publishing dependency bundles from this repository is on hold until cleared.
+if bash "$(dirname "$0")/../scripts/ci/publication_hold.sh" manager-deps; then
+  echo "" >&2
+  echo "Publication hold: not creating $INPUTS_TAG. Publishing 'manager-deps' from this" >&2
+  echo "repository has not been cleared yet; see .github/publication-hold. Nothing was created." >&2
+  exit 3
+fi
+
 echo ""
 read -p "Create these releases? [y/N] " CONFIRM
 if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
@@ -108,4 +116,4 @@ NOTES
 echo "Created $INPUTS_TAG"
 
 echo ""
-echo "Done: https://github.com/tfojo1/jheem_analyses/releases/tag/$INPUTS_TAG"
+echo "Done: https://github.com/CIPHER-Epi/jheem-data/releases/tag/$INPUTS_TAG"
