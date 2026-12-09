@@ -30,7 +30,7 @@ edited	scripts/README.md	This repository's address, main, pending SHIELD check, 
 added	data_processing/census.manager/test_summarize_candidate.R	Tests the pending SHIELD check in the census summary
 added	.github/publication-hold	Kinds of public release this repository may not publish yet
 added	scripts/publication_hold.R	Publication hold for the upload scripts
-added	scripts/ci/publication_hold.sh	Publication hold for workflows and shell scripts
+added	scripts/ci/publication_cleared.sh	Publication hold for workflows and shell scripts: succeeds only when a kind is explicitly cleared
 added	.github/workflows/source-import-check.yml	Checks this import on pull requests
 kept	.github/workflows/census-build.yml	Already in this repository (November census reproduction)
 kept	.github/workflows/verify-census-inputs.yml	Already in this repository

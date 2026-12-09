@@ -6,9 +6,12 @@
 # For each entry point:
 #   - the section uploads' --dry-run still checks the files and prints the plan;
 #   - a normal invocation stops at the hold (exit 3) before any release write;
-#   - with the hold lifted (an empty hold file), the same invocation's first write is a
-#     release create on CIPHER-Epi/jheem-data, which the stub refuses. So the hold is
-#     the only thing stopping the write, and nothing targets tfojo1/jheem_analyses.
+#   - a missing, empty or unreadable hold file also stops it (exit 3): only a readable
+#     policy that does not list the kind clears it, and the section dry-runs still work;
+#   - with the hold lifted (a readable policy listing nothing), the same invocation's
+#     first write is a release create on CIPHER-Epi/jheem-data, which the stub refuses.
+#     So the hold is the only thing stopping the write, and nothing targets
+#     tfojo1/jheem_analyses.
 # Run from the repository root: bash tests/import/test_publication_hold.sh
 set -euo pipefail
 
@@ -45,7 +48,15 @@ echo fixture > "$nas/data_managers/surveillance.manager.rdata"
 echo fixture > "$nas/data_managers/stratification_analysis_results_county_based.rdata"
 echo fixture > "$nas/data_raw/example/file.txt"
 echo fixture > "$nas/data_raw/syphilis.manager/births.for.congenital.syphilis.proportion/births.xlsx"
-: > "$work/no-hold"
+# Hold policies: lifted (readable, lists nothing) and four that must hold everything.
+printf '# Every hold lifted (test fixture)\n' > "$work/lifted-hold"
+: > "$work/empty-hold"
+mkdir -p "$work/dir-hold"
+echo sections > "$work/unreadable-hold"; chmod 000 "$work/unreadable-hold"
+invalid=("$work/missing-hold" "$work/empty-hold" "$work/dir-hold")
+# Unreadable only when not running as root (root reads it anyway).
+[[ -r "$work/unreadable-hold" ]] || invalid+=("$work/unreadable-hold")
+trap 'chmod 600 "$work/unreadable-hold" 2>/dev/null; rm -rf "$work"' EXIT
 
 failures=0
 check() {  # <description> <condition...>
@@ -64,57 +75,90 @@ run() {  # <name> <hold file> <stdin> <command...>: sets status, out, log
   printf '%s\n' "$out" > "$work/$name.out"
 }
 
+invalid_message="is missing, empty or unreadable, so every kind is held"
+
 for entry in "upload_sections.R syphilis" "upload_hiv_sections.R HIV" "upload_census_sections.R census"; do
   set -- $entry; script=$1; label=$2
   run "$script-dry" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas" --dry-run
   check "$script --dry-run checks the files and uploads nothing" \
     test "$status" -eq 0 -a "$(writes)" -eq 0
   check "$script --dry-run prints the plan" grep -q "Dry run: nothing uploaded" "$work/$script-dry.out"
+  run "$script-dry-missing" "$work/missing-hold" "" Rscript "scripts/$script" "$nas" --dry-run
+  check "$script --dry-run still works without a hold file, uploading nothing" \
+    test "$status" -eq 0 -a "$(writes)" -eq 0
 
   run "$script-held" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas"
   check "$script stops at the hold (exit 3) with no release write" \
     test "$status" -eq 3 -a "$(writes)" -eq 0
   check "$script says why it stopped" grep -q "Publication hold: not publishing $label sections to CIPHER-Epi/jheem-data" "$work/$script-held.out"
 
-  run "$script-lifted" "$work/no-hold" "" Rscript "scripts/$script" "$nas"
-  check "$script without the hold: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
+  for policy in "${invalid[@]}"; do
+    case_name="$script-$(basename "$policy")"
+    run "$case_name" "$policy" "" Rscript "scripts/$script" "$nas"
+    check "$script with a $(basename "$policy") file stops (exit 3) with no release write" \
+      test "$status" -eq 3 -a "$(writes)" -eq 0
+    check "$script with a $(basename "$policy") file says the file is the problem" \
+      grep -q "$invalid_message" "$work/$case_name.out"
+  done
+
+  run "$script-lifted" "$work/lifted-hold" "" Rscript "scripts/$script" "$nas"
+  check "$script with the hold lifted: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
     grep -qE '^release create .*--repo CIPHER-Epi/jheem-data' "$GH_STUB_LOG"
   check "$script never addresses tfojo1/jheem_analyses" bash -c "! grep -q tfojo1 '$GH_STUB_LOG'"
 done
 
-run raw-held "$root/.github/publication-hold" "" Rscript scripts/upload_raw_data.R "$nas" v0000.00.00
-check "upload_raw_data.R stops at the hold before any gh call or archive" \
-  test "$status" -eq 3 -a ! -s "$GH_STUB_LOG"
-check "upload_raw_data.R says why it stopped" grep -q "Publication hold: not publishing raw data release data-raw-v0000.00.00 to CIPHER-Epi/jheem-data" "$work/raw-held.out"
-run raw-lifted "$work/no-hold" "" Rscript scripts/upload_raw_data.R "$nas" v0000.00.00
-check "upload_raw_data.R without the hold: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
-  grep -qE '^release create data-raw-v0000.00.00 .*--repo CIPHER-Epi/jheem-data' "$GH_STUB_LOG"
-
-run deps-held "$root/.github/publication-hold" "" Rscript scripts/upload_manager_deps.R "$nas" v0000.00.00
-check "upload_manager_deps.R stops at the hold (exit 3) with no release write" \
-  test "$status" -eq 3 -a "$(writes)" -eq 0
-check "upload_manager_deps.R says why it stopped" grep -q "Publication hold: not publishing dependency release data-managers-v0000.00.00 to CIPHER-Epi/jheem-data" "$work/deps-held.out"
-run deps-lifted "$work/no-hold" "" Rscript scripts/upload_manager_deps.R "$nas" v0000.00.00
-check "upload_manager_deps.R without the hold: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
-  grep -qE '^release create data-managers-v0000.00.00 .*--repo CIPHER-Epi/jheem-data' "$GH_STUB_LOG"
+for entry in "upload_raw_data.R|raw data release|data-raw-v0000.00.00" \
+             "upload_manager_deps.R|dependency release|data-managers-v0000.00.00"; do
+  IFS='|' read -r script what tag <<<"$entry"; what="$what $tag"
+  run "$script-held" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas" v0000.00.00
+  check "$script stops at the hold (exit 3) with no release write" \
+    test "$status" -eq 3 -a "$(writes)" -eq 0
+  check "$script says why it stopped" grep -q "Publication hold: not publishing $what to CIPHER-Epi/jheem-data" "$work/$script-held.out"
+  for policy in "${invalid[@]}"; do
+    case_name="$script-$(basename "$policy")"
+    run "$case_name" "$policy" "" Rscript "scripts/$script" "$nas" v0000.00.00
+    check "$script with a $(basename "$policy") file stops (exit 3) with no release write" \
+      test "$status" -eq 3 -a "$(writes)" -eq 0 -a -n "$(grep -l "$invalid_message" "$work/$case_name.out")"
+  done
+  run "$script-lifted" "$work/lifted-hold" "" Rscript "scripts/$script" "$nas" v0000.00.00
+  check "$script with the hold lifted: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
+    grep -qE "^release create $tag .*--repo CIPHER-Epi/jheem-data" "$GH_STUB_LOG"
+done
+run raw-held-calls "$root/.github/publication-hold" "" Rscript scripts/upload_raw_data.R "$nas" v0000.00.00
+check "upload_raw_data.R stops before any gh call or archive" test "$status" -eq 3 -a ! -s "$GH_STUB_LOG"
 
 run inputs-dry "$root/.github/publication-hold" "" bash .github/create-releases.sh --dry-run --q-drive "$nas"
 check "create-releases.sh --dry-run creates nothing" test "$status" -eq 0 -a "$(writes)" -eq 0
 run inputs-held "$root/.github/publication-hold" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
 check "create-releases.sh stops at the hold (exit 3) with no release write" \
   test "$status" -eq 3 -a "$(writes)" -eq 0
-run inputs-lifted "$work/no-hold" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
-check "create-releases.sh without the hold: its write reaches the stub, which refuses it" \
+for policy in "${invalid[@]}"; do
+  run "inputs-$(basename "$policy")" "$policy" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
+  check "create-releases.sh with a $(basename "$policy") file stops (exit 3) with no release write" \
+    test "$status" -eq 3 -a "$(writes)" -eq 0
+done
+# A copy without the hold helper beside it cannot read the policy, so it stays held.
+mkdir -p "$work/no-helper/.github"; cp .github/create-releases.sh "$work/no-helper/.github/"
+run inputs-no-helper "$work/lifted-hold" $'y\n' bash "$work/no-helper/.github/create-releases.sh" --q-drive "$nas"
+check "create-releases.sh without the hold helper stops (exit 3) with no release write" \
+  test "$status" -eq 3 -a "$(writes)" -eq 0
+run inputs-lifted "$work/lifted-hold" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
+check "create-releases.sh with the hold lifted: its write reaches the stub, which refuses it" \
   test "$(writes)" -ge 1
 
-# The workflow helper reads the same file.
-check "publication_hold.sh: every listed kind is held" bash -c '
+# The workflow helper: exit 0 only for an explicitly cleared kind.
+helper() { bash scripts/ci/publication_cleared.sh "$@" 2>/dev/null; }
+check "publication_cleared.sh: every listed kind is held (exit 1)" bash -c '
   for kind in sections raw-data manager-deps manager-builds manager-promotion; do
-    bash scripts/ci/publication_hold.sh "$kind" || exit 1
+    bash scripts/ci/publication_cleared.sh "$kind" 2>/dev/null; [[ $? -eq 1 ]] || exit 1
   done'
-check "publication_hold.sh: an unlisted kind is not held" bash -c '! bash scripts/ci/publication_hold.sh not-a-kind'
-check "publication_hold.sh: nothing is held without a hold file" \
-  bash -c "! PUBLICATION_HOLD_FILE='$work/missing' bash scripts/ci/publication_hold.sh sections"
+check "publication_cleared.sh: a readable policy that lists nothing clears (exit 0)" \
+  env PUBLICATION_HOLD_FILE="$work/lifted-hold" bash scripts/ci/publication_cleared.sh manager-builds
+for policy in "${invalid[@]}"; do
+  check "publication_cleared.sh: a $(basename "$policy") file holds every kind (exit 2)" bash -c "
+    PUBLICATION_HOLD_FILE='$policy' bash scripts/ci/publication_cleared.sh sections 2>/dev/null; [[ \$? -eq 2 ]]"
+done
+check "publication_cleared.sh: a bad argument is not a clearance" bash -c '! bash scripts/ci/publication_cleared.sh 2>/dev/null'
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures check(s) failed; outputs were in $work"

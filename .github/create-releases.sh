@@ -75,8 +75,10 @@ if [[ $DRY_RUN -eq 1 ]]; then
   exit 0
 fi
 
-# Publishing dependency bundles from this repository is on hold until cleared.
-if bash "$(dirname "$0")/../scripts/ci/publication_hold.sh" manager-deps; then
+# Publishing dependency bundles from this repository is on hold until cleared. Only an
+# explicit clearance continues: a missing or unreadable hold file, or any failure of the
+# check, stops here.
+if ! bash "$(dirname "$0")/../scripts/ci/publication_cleared.sh" manager-deps; then
   echo "" >&2
   echo "Publication hold: not creating $INPUTS_TAG. Publishing 'manager-deps' from this" >&2
   echo "repository has not been cleared yet; see .github/publication-hold. Nothing was created." >&2

@@ -19,7 +19,7 @@ on:
       - '.github/workflows/promote-*-manager.yml'
       - '.github/workflows/source-import-check.yml'
       - 'scripts/publication_hold.R'
-      - 'scripts/ci/publication_hold.sh'
+      - 'scripts/ci/publication_cleared.sh'
       - 'scripts/upload_*.R'
   workflow_dispatch:
 

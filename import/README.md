@@ -48,7 +48,8 @@ lists each kind of release that is held:
   Their run summary and log leave out the data-quality detail.
 - The promote workflows stop before changing any release.
 
-To lift a hold, delete its line in a reviewed commit. `tests/import/` shows each entry
+To lift a hold, delete its line in a reviewed commit and keep the file in place: if
+the file is missing, empty or unreadable, everything is held. `tests/import/` shows each entry
 point stopping at the hold, using a stub `gh` that refuses writes.
 One write is not held: a syphilis build run from `main` may commit an updated
 structural spec (`syphilis_manager_spec.json`, structure only).

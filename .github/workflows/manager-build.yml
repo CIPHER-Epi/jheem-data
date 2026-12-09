@@ -89,12 +89,14 @@ jobs:
         # .github/publication-hold: while 'manager-builds' is held, this build publishes no
         # release or artifact and keeps the data-quality detail out of the run summary.
         id: hold
+        # Only an explicit clearance publishes: a missing or unreadable hold file, or any
+        # failure of the check, leaves the build held.
         run: |
-          if bash scripts/ci/publication_hold.sh manager-builds; then
+          if bash scripts/ci/publication_cleared.sh manager-builds; then
+            echo "held=false" >> "$GITHUB_OUTPUT"
+          else
             echo "held=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Publication hold (manager-builds): no release or artifact is published from this build; see .github/publication-hold"
-          else
-            echo "held=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout jheem2
