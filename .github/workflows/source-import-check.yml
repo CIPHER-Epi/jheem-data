@@ -20,6 +20,9 @@ on:
       - '.github/workflows/source-import-check.yml'
       - 'scripts/publication_hold.R'
       - 'scripts/ci/publication_cleared.sh'
+      - 'scripts/ci/manager_build.sh'
+      - 'scripts/ci/private_retention.sh'
+      - '.github/historical-inputs.tsv'
       - 'scripts/upload_*.R'
   workflow_dispatch:
 
@@ -101,3 +104,6 @@ jobs:
 
       - name: Publication hold in the workflows
         run: Rscript tests/import/test_workflow_hold.R
+
+      - name: Build input sources and private retention (stub gh)
+        run: bash tests/import/test_input_sources.sh

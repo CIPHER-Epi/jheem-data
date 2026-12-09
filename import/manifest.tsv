@@ -15,7 +15,9 @@ edited	scripts/upload_raw_data.R	Releases go to this repository; publication hol
 edited	scripts/upload_manager_deps.R	Releases go to this repository; publication hold before the first write
 edited	.github/create-releases.sh	Publication hold before the release is created; link to this repository
 edited	scripts/section_provenance.R	Provenance names this checkout and counts commits against origin/main
-edited	.github/workflows/manager-build.yml	Optional inputs.sh/consumers.sh (SHIELD check pending), no checkout-name requirement, publish from main, publication hold on release, artifact and data-quality summary
+edited	.github/workflows/manager-build.yml	Optional inputs.sh/consumers.sh (SHIELD check pending), no checkout-name requirement, publish from main, publication hold on release, artifact and data-quality summary; inputs resolved per host first (historical inputs from their original repository), an optional reference the candidate must reproduce, a recorded candidate, swap sized to the runner's disk, and a private caller's build at an exact revision with its candidate kept as its own artifact
+edited	.github/workflows/build-census-manager.yml	Passes reference_release_tag (a release the build must reproduce) to the shared build
+edited	scripts/ci/manager_build.sh	Inputs read from DATA_REPO, or from their original repository if .github/historical-inputs.tsv lists them (checked against its SHA-256); an input missing from its host is an error; each read recorded
 edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release and artifacts, and on the data-quality detail in the log and failure summary
 edited	.github/workflows/promote-census-manager.yml	Publication hold; review confirmation covers the application-side SHIELD check
 edited	.github/workflows/promote-hiv-surveillance-manager.yml	Publication hold
@@ -32,6 +34,8 @@ added	.github/publication-hold	Kinds of public release this repository may not p
 added	scripts/publication_hold.R	Publication hold for the upload scripts
 added	scripts/ci/publication_cleared.sh	Publication hold for workflows and shell scripts: succeeds only when a kind is explicitly cleared
 added	.github/workflows/source-import-check.yml	Checks this import on pull requests
+added	.github/historical-inputs.tsv	Dated releases in tfojo1/jheem_analyses the builds may read, with their expected SHA-256
+added	scripts/ci/private_retention.sh	Lets only a private caller of the shared build keep its candidate
 kept	.github/workflows/census-build.yml	Already in this repository (November census reproduction)
 kept	.github/workflows/verify-census-inputs.yml	Already in this repository
 kept	scripts/fetch-census-reference.sh	Already in this repository
@@ -56,3 +60,4 @@ added	import/manifest.tsv	This list
 added	import/check_source.py	Compares this repository with the source commit
 added	tests/import/test_publication_hold.sh	Upload scripts under the publication hold, with a stub gh
 added	tests/import/test_workflow_hold.R	Workflow steps under the publication hold
+added	tests/import/test_input_sources.sh	Input hosts and private retention, with a stub gh

@@ -21,6 +21,11 @@ on:
         required: false
         default: 'dev'
         type: string
+      reference_release_tag:
+        description: 'A dated census release this build must reproduce (same data), when rebuilding one; empty for none'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -38,3 +43,4 @@ jobs:
       sections_release_tag: ${{ inputs.sections_release_tag || 'census-sections-latest' }}
       baseline_release_tag: ${{ inputs.baseline_release_tag || 'census-manager-latest' }}
       jheem2_ref: ${{ inputs.jheem2_ref || 'dev' }}
+      reference_release_tag: ${{ inputs.reference_release_tag }}
