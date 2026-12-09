@@ -74,8 +74,11 @@ jobs:
             files <- list.files(c("data_processing", "scripts", "commoncode", "applications", "census",
                                   "validation", "tests"), pattern = "\\.[Rr]$", recursive = TRUE, full.names = TRUE)
             failed <- Filter(function(f) inherits(try(parse(f), silent = TRUE), "try-error"), files)
-            cat(length(files), "R files parsed\n")
-            if (length(failed)) stop("Did not parse: ", paste(failed, collapse = ", "))'
+            # Already unparseable at the source commit (an archived script, imported as is).
+            known <- "data_processing/archive/birth_death_rates_temp_Zoe.R"
+            cat(length(files) - length(failed), "of", length(files), "R files parsed; known not to parse:",
+                paste(intersect(failed, known), collapse = ", "), "\n")
+            if (length(setdiff(failed, known))) stop("Did not parse: ", paste(setdiff(failed, known), collapse = ", "))'
           find . -path ./.git -prune -o -name '*.sh' -print0 | xargs -0 -n1 bash -n
           echo "Shell files parsed"
 
