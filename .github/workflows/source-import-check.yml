@@ -1,0 +1,100 @@
+name: Source import check
+
+# Checks the import of data manager source from tfojo1/jheem_analyses (import/README.md):
+# every imported file is byte-identical to the source commit in import/manifest.tsv
+# except the listed edits; every R and shell file parses; the data-side unit tests that
+# need no jheem2 pass; and the publication hold (.github/publication-hold) stops every
+# upload script and publishing workflow step, shown with a stub gh (no release is
+# written). Read-only: no caches, artifacts, releases or data.
+
+on:
+  pull_request:
+    paths:
+      - 'import/**'
+      - 'tests/import/**'
+      - '.github/publication-hold'
+      - '.github/create-releases.sh'
+      - '.github/workflows/manager-build.yml'
+      - '.github/workflows/build-*-manager.yml'
+      - '.github/workflows/promote-*-manager.yml'
+      - '.github/workflows/source-import-check.yml'
+      - 'scripts/publication_hold.R'
+      - 'scripts/ci/publication_hold.sh'
+      - 'scripts/upload_*.R'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-import-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Compare with the source and check the publication hold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      R_VERSION: '4.4.2'
+      CRAN_SNAPSHOT_DATE: '2026-10-27'
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch the source commit
+        run: |
+          set -euo pipefail
+          source=$(awk -F'\t' '$1 == "source" {print $2}' import/manifest.tsv)
+          repo=${source%@*}; sha=${source#*@}
+          [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --quiet --depth=1 --no-tags "https://github.com/$repo.git" "$sha"
+          echo "Fetched $repo@$sha"
+
+      - name: Compare every imported file with the source
+        run: python3 -I import/check_source.py
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: ${{ env.R_VERSION }}
+          use-public-rspm: true
+
+      - name: Install the R packages the checks use
+        run: |
+          Rscript -e 'install.packages(c("jsonlite", "digest", "yaml"), repos = c(CRAN = paste0(
+            "https://packagemanager.posit.co/cran/__linux__/noble/", Sys.getenv("CRAN_SNAPSHOT_DATE"))))'
+
+      - name: Parse every R and shell file
+        run: |
+          set -euo pipefail
+          Rscript -e '
+            files <- list.files(c("data_processing", "scripts", "commoncode", "applications", "census",
+                                  "validation", "tests"), pattern = "\\.[Rr]$", recursive = TRUE, full.names = TRUE)
+            failed <- Filter(function(f) inherits(try(parse(f), silent = TRUE), "try-error"), files)
+            cat(length(files), "R files parsed\n")
+            if (length(failed)) stop("Did not parse: ", paste(failed, collapse = ", "))'
+          find . -path ./.git -prune -o -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          echo "Shell files parsed"
+
+      - name: Data-side unit tests (no jheem2)
+        run: |
+          set -euo pipefail
+          for test in data_processing/census.manager/test_merge_paths.R \
+                      data_processing/census.manager/test_summarize_candidate.R \
+                      data_processing/hiv.surveillance.manager/test_merge_paths.R \
+                      data_processing/hiv.surveillance.manager/test_summarize_candidate.R \
+                      data_processing/validation/test_manager_value_delta.R \
+                      data_processing/validation/test_manager_reproduction.R \
+                      data_processing/validation/test_marginal_consistency.R; do
+            Rscript "$test"
+          done
+          Rscript tests/run.R
+
+      - name: Publication hold in the upload scripts (stub gh)
+        run: bash tests/import/test_publication_hold.sh
+
+      - name: Publication hold in the workflows
+        run: Rscript tests/import/test_workflow_hold.R
