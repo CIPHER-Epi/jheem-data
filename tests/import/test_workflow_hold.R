@@ -65,6 +65,19 @@ check.workflows <- function(dir) {
       }
     }
   }
+  # The syphilis build prints its validation report (with the data-quality detail) to
+  # the log and, on failure, to the summary: while held, only the structural part.
+  syphilis <- file.path(dir, "build-syphilis-manager.yml")
+  if (file.exists(syphilis)) {
+    steps <- yaml::read_yaml(syphilis)$jobs$build$steps
+    step <- function(name) Filter(function(s) identical(s$name, name), steps)[[1]]
+    validate <- step("Validate structure"); failure <- step("Summarize the failure")
+    if (!identical(validate$env$HELD, "${{ steps.hold.outputs.held }}") ||
+        !grepl("sed '/^=== DATA QUALITY REPORT ===/,$d'", validate$run, fixed = TRUE) ||
+        !identical(failure$env$HELD, "${{ steps.hold.outputs.held }}") ||
+        !grepl("validation_structural.txt", failure$run, fixed = TRUE))
+      fail("build-syphilis-manager.yml: the validation log or failure summary shows the data-quality detail while held")
+  }
   list(failures = failures, checked = checked, files = length(files))
 }
 

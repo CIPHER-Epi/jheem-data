@@ -238,13 +238,25 @@ jobs:
 
       - name: Validate structure
         id: validation
+        env:
+          HELD: ${{ steps.hold.outputs.held }}
         run: |
           set +e
           set -o pipefail
-          Rscript data_processing/syphilis.manager/validation/run_validation.R \
-            _ci_outputs/syphilis.manager.rdata \
-            2>&1 | tee _ci_outputs/validation_report.txt
-          EXIT_CODE=$?
+          if [[ "$HELD" != false ]]; then
+            # Publication hold: the data-quality detail stays on the runner; the log shows
+            # the structural checks.
+            Rscript data_processing/syphilis.manager/validation/run_validation.R \
+              _ci_outputs/syphilis.manager.rdata > _ci_outputs/validation_report.txt 2>&1
+            EXIT_CODE=$?
+            sed '/^=== DATA QUALITY REPORT ===/,$d' _ci_outputs/validation_report.txt \
+              | tee _ci_outputs/validation_structural.txt
+          else
+            Rscript data_processing/syphilis.manager/validation/run_validation.R \
+              _ci_outputs/syphilis.manager.rdata \
+              2>&1 | tee _ci_outputs/validation_report.txt
+            EXIT_CODE=$?
+          fi
           set -e
 
           # Exit codes: 0 = clean pass, 1 = regressions, 2 = pass with additions
@@ -287,9 +299,14 @@ jobs:
       - name: Summarize the failure
         # The error that stopped the build, on the run's summary page.
         if: failure()
+        env:
+          HELD: ${{ steps.hold.outputs.held }}
         run: |
+          report=_ci_outputs/validation_report.txt
+          # Publication hold: summarize the structural checks, not the data-quality detail.
+          [[ "$HELD" != false ]] && report=_ci_outputs/validation_structural.txt
           bash scripts/summarize_build_failure.sh _ci_outputs/build_log.txt \
-            _ci_outputs/validation_report.txt >> "$GITHUB_STEP_SUMMARY"
+            "$report" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build artifacts
         # Not while 'manager-builds' is held (.github/publication-hold).

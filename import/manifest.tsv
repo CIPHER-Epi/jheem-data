@@ -16,7 +16,7 @@ edited	scripts/upload_manager_deps.R	Releases go to this repository; publication
 edited	.github/create-releases.sh	Publication hold before the release is created; link to this repository
 edited	scripts/section_provenance.R	Provenance names this checkout and counts commits against origin/main
 edited	.github/workflows/manager-build.yml	Optional inputs.sh/consumers.sh (SHIELD check pending), no checkout-name requirement, publish from main, publication hold on release, artifact and data-quality summary
-edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release and artifacts
+edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release and artifacts, and on the data-quality detail in the log and failure summary
 edited	.github/workflows/promote-census-manager.yml	Publication hold; review confirmation covers the application-side SHIELD check
 edited	.github/workflows/promote-hiv-surveillance-manager.yml	Publication hold
 edited	.github/workflows/promote-syphilis-manager.yml	Publication hold

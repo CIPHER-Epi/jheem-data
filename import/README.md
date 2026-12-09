@@ -45,7 +45,7 @@ lists each kind of release that is held:
   just before its first release write, and nothing is created, moved or deleted. Their
   releases go to this repository, `CIPHER-Epi/jheem-data`, once their hold is lifted.
 - The build workflows build and check as before, but publish no release or artifact.
-  Their run summary leaves out the data-quality detail.
+  Their run summary and log leave out the data-quality detail.
 - The promote workflows stop before changing any release.
 
 To lift a hold, delete its line in a reviewed commit. `tests/import/` shows each entry
