@@ -135,7 +135,8 @@ jobs:
           while IFS=$'\t' read -r id name conclusion; do
             [[ "$conclusion" == success ]] || { echo "$name: $conclusion"; failed=1; }
             # Without each line's timestamp, whose digits could match a made-up value by chance.
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" \
+            # Logs hold terminal colour codes, which gh otherwise refuses to print.
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" \
               | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' > "$RUNNER_TEMP/log-$id.txt"
             gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" > "$RUNNER_TEMP/annotations-$id.json"
             lines=$(wc -l < "$RUNNER_TEMP/log-$id.txt" | tr -d ' ')
