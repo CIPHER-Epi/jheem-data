@@ -74,6 +74,37 @@ spec is committed and the release notes include a summary of what changed. Only 
 run from `main` publish a release or change the spec; a build from another branch is a
 check.
 
+While `.github/publication-hold` holds `manager-builds`, the build still merges,
+validates and (from `main`) updates the spec, but publishes no release, artifact or
+package cache. Its log and run summary show counts and results only; the validation
+report stays on the runner. A failed build's summary names the log and the kind of error.
+
+#### Rebuilding an existing release
+
+To check that this repository reproduces a published syphilis manager, name that build's
+exact inputs and the release to reproduce. For the December 4 promotion:
+
+```bash
+gh workflow run "Build Syphilis Manager" \
+  --repo CIPHER-Epi/jheem-data \
+  -f sections_release_tag=syphilis-sections-v2026.12.04 \
+  -f raw_data_release_tag=data-raw-v2026.11.05 \
+  -f deps_release_tag=data-managers-v2026.12.03 \
+  -f jheem2_ref=ed710747637538213a386817939a0c371b8f1756 \
+  -f r_version=4.6.2 \
+  -f reference_release_tag=syphilis-manager-v2026.12.04
+```
+
+Those dated releases are in `tfojo1/jheem_analyses`; they are read from there only because
+[`.github/historical-inputs.tsv`](../.github/historical-inputs.tsv) lists them with the
+SHA-256 each file must have. A rebuild installs its R packages into an empty library and
+must reproduce the reference completely (`reference_check.json`: same data, all metadata,
+every array). Its validation against the active spec, and how its review findings compare
+with the reference's own validation report (counts only), are recorded but don't decide
+it. It never changes the spec and never publishes, even once publishing is cleared.
+`cran_snapshot_date` pins CRAN packages to a date; the December 4 build used the packages
+current that day.
+
 ### Reading the Build Results
 
 Each successful build creates a release like `syphilis-manager-v2026.03.11`.

@@ -31,3 +31,48 @@ hiv-surveillance-manager-v2026.11.12	surveillance.manager.rdata	tfojo1/jheem_ana
 data-raw-v2026.11.05	data-raw-movement.tar.gz	tfojo1/jheem_analyses	be9ba2c8d9852475c814c55ff101579f94ce8e32dc386314889db85817f2b8fa
 syphilis-manager-v2026.10.30	syphilis.manager.rdata	tfojo1/jheem_analyses	3fad396bd63569f06b9fe4340d8422cf56adf33fdc9d439d6d5c3b200c4ddadc
 hiv-surveillance-manager-v2026.12.02	surveillance.manager.rdata	tfojo1/jheem_analyses	7700897d341e6202057f7dfeffc8d0cb7999f0d16114908736691ac4e6f4f70d
+#
+# The December 4 syphilis build (syphilis-manager-v2026.12.04; its release notes give the
+# exact sections, raw data and dependencies): its sections and their manifest, every Nov 5
+# raw-data archive (the build reads them all; data-raw-movement.tar.gz is listed above, for
+# the HIV build), its dependency bundle (the Dec 2 HIV manager and the stratification
+# results), and the published result. Digests: steering's December 9 intake (the four
+# section digests reproduce the files hash the Dec 4 build recorded). Its validation report
+# is listed so a rebuild can compare its review findings (counts only) with the original's.
+syphilis-sections-v2026.12.04	SHA256SUMS.txt	tfojo1/jheem_analyses	377e9b6dfa88c5d2377bb5e9e76dfefa3b8ecc7b6970ddd469b8767739d8155a
+syphilis-sections-v2026.12.04	provenance.json	tfojo1/jheem_analyses	25b33b1cfe82b01c268cc3c8ef3c545e21cd41717d996b91458da75aa743addf
+syphilis-sections-v2026.12.04	syphilis.manager_section1.rdata	tfojo1/jheem_analyses	c7e4f3440e3dccc7d62a7434c228cca2a6d44ba1bc6ddbece78b2c28e240040b
+syphilis-sections-v2026.12.04	syphilis.manager_section2.rdata	tfojo1/jheem_analyses	2a3af154f31bc0dd7506369b7b5875eac5ea1a7a585a9f3ba10a791136a34828
+syphilis-sections-v2026.12.04	syphilis.manager_section3.rdata	tfojo1/jheem_analyses	50a5b95451c747a14af400f37fc1847556021d8be9fd2d7859666f38af10f107
+syphilis-sections-v2026.12.04	syphilis.manager_section4.rdata	tfojo1/jheem_analyses	ab7b48054af025b26cb15967d0cc7194f26194c17717cdb6bba2bc66c51e845a
+data-raw-v2026.11.05	data-raw-aids_diagnoses.tar.gz	tfojo1/jheem_analyses	9e14a02ed3531688f23df17445cd259ccd57a34912410a7d2565c568755a63a8
+data-raw-v2026.11.05	data-raw-archive.tar.gz	tfojo1/jheem_analyses	29930cb4a5ac130d3d6c738e7827f2c669427c629de08d1bb67381297603ae05
+data-raw-v2026.11.05	data-raw-atlasplus_qol_sdoh.tar.gz	tfojo1/jheem_analyses	8c534e4ec962f340ea283593d6638e64f94ad294496031981a378e93b515dce6
+data-raw-v2026.11.05	data-raw-births_deaths.tar.gz	tfojo1/jheem_analyses	e1fbf66be7984ffb03db0dc0281ac7966227b4d53268161befa3055bb186db33
+data-raw-v2026.11.05	data-raw-brfss.tar.gz	tfojo1/jheem_analyses	4c712935c3849647d9fa0f591fd56e9167811f950f7ca025760c416698917a01
+data-raw-v2026.11.05	data-raw-cdc_wonder.tar.gz	tfojo1/jheem_analyses	99acd52620266d4868e5d35797a3df9576b68422891cf5a065932dea11e69946
+data-raw-v2026.11.05	data-raw-census_sas.tar.gz	tfojo1/jheem_analyses	d039e8be61a475356f2788b64de79dbf2c1729daefe0f750b1c5f8c167fc4b76
+data-raw-v2026.11.05	data-raw-deaths.tar.gz	tfojo1/jheem_analyses	ccf8ed70407aa3f101a568c345a27d81821bd6b6ea4ba6250c81ea996d90960b
+data-raw-v2026.11.05	data-raw-diagnoses.tar.gz	tfojo1/jheem_analyses	55b27e0104a03e5822b48e303e1540785466bf22f32fee72e797a9dc6304571c
+data-raw-v2026.11.05	data-raw-emory.tar.gz	tfojo1/jheem_analyses	38bc3f5a2591256fbd0c23f77760b04310ec33c700ecdab328e2e4c152bbb4f3
+data-raw-v2026.11.05	data-raw-gonorrhea.tar.gz	tfojo1/jheem_analyses	3a1df9cb0ab8c798b20ab93455c641fd7b16fae12eb67dd681734f16dd850559
+data-raw-v2026.11.05	data-raw-knowledge.tar.gz	tfojo1/jheem_analyses	0a8411c73ec9f01311845428106c68071afffe8221756510404c023fb335e840
+data-raw-v2026.11.05	data-raw-lhd_msa.tar.gz	tfojo1/jheem_analyses	7367c6e8a0062c728810d918732a5c5885e2ce7a62431cc2e0a5b6edb9ff779e
+data-raw-v2026.11.05	data-raw-medicaid.tar.gz	tfojo1/jheem_analyses	87bf5145c6dba0fbf254df05a1a76ca208e78a6165db3e207b1effc84f6d8638
+data-raw-v2026.11.05	data-raw-mortality.cdc.wonder.tar.gz	tfojo1/jheem_analyses	5785235861fb71f6cbd4d5b52ed48d8ea9f04f60bc42977ec7dc1f7cdbaa71e5
+data-raw-v2026.11.05	data-raw-msa_surveillance_reports.tar.gz	tfojo1/jheem_analyses	ca6c0cee9691b097ca75e95154a00231bf0ff0f60231f6e31886d52201e8461f
+data-raw-v2026.11.05	data-raw-national.tar.gz	tfojo1/jheem_analyses	22108d78a3c2c2757bd00aa30bf1ab135bd21873ee5996b220cea5b7347328b2
+data-raw-v2026.11.05	data-raw-nsduh.tar.gz	tfojo1/jheem_analyses	6a050756d81c1379fccad2a77a5a77747b5563857613cdd0a1f91f93af5afcad
+data-raw-v2026.11.05	data-raw-population.tar.gz	tfojo1/jheem_analyses	82aa0f812ad0a3cc2c50ac1a95d01e827e26402d1556bc856c5f1f6beeba7726
+data-raw-v2026.11.05	data-raw-prep.tar.gz	tfojo1/jheem_analyses	f8b231f0e9e1f961b7d29320b1c4d4ae491e90e876db4e27ac2f6a2a5087615a
+data-raw-v2026.11.05	data-raw-prevalence.tar.gz	tfojo1/jheem_analyses	e218fa1aa1c7caf6772c79b73a0b69dd751da0e30d86dd4f7c500af6ef42153a
+data-raw-v2026.11.05	data-raw-retention.tar.gz	tfojo1/jheem_analyses	45db9e3d7c0f56dae3a431617d0886b1f5bc1033dcff0fda6ca7ae960d0874bb
+data-raw-v2026.11.05	data-raw-ryan.white.pdf.tables.tar.gz	tfojo1/jheem_analyses	9f7985dc91d30f4b3bbb3c851955d7ae9016fcc7d4103a7bf6265f2066b37832
+data-raw-v2026.11.05	data-raw-sle.tar.gz	tfojo1/jheem_analyses	a7458055fe7ba9fc7a323e4dbabf5c14e81fc5ffc3679584b0fa2e832fc9ecff
+data-raw-v2026.11.05	data-raw-syphilis.manager.tar.gz	tfojo1/jheem_analyses	9107d08ea5cfc3263aa30d88ea0c2cb2d24059ed5e61e0215a80c08bc8a00415
+data-raw-v2026.11.05	data-raw-temp.tar.gz	tfojo1/jheem_analyses	62ee7e7f189ab81c2a64d0e012ab7ff42b70951fa4479fd5105df392d7e5981f
+data-raw-v2026.11.05	data-raw-tests.tar.gz	tfojo1/jheem_analyses	aca2c01aab5006e886c671ef8d456b7c3f9ae639e6ebe48f0f1138cce2d59fc4
+data-managers-v2026.12.03	stratification_analysis_results_county_based.rdata	tfojo1/jheem_analyses	c819e669df392899ad6dd8ef937a68027298d619adcba7bd7d34d90a9e14887b
+data-managers-v2026.12.03	surveillance.manager.rdata	tfojo1/jheem_analyses	7700897d341e6202057f7dfeffc8d0cb7999f0d16114908736691ac4e6f4f70d
+syphilis-manager-v2026.12.04	syphilis.manager.rdata	tfojo1/jheem_analyses	5493216ff66480437a1ae03924ca96e3ddabe10778db5c12d30de5c1fa18cd36
+syphilis-manager-v2026.12.04	validation_report.txt	tfojo1/jheem_analyses	717281df3affbf899e0a89305acc061739c8937816f6099f480d96d6eec7ae5f

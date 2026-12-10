@@ -84,18 +84,22 @@ check.workflows <- function(dir) {
       }
     }
   }
-  # The syphilis build prints its validation report (with the data-quality detail) to
-  # the log and, on failure, to the summary: while held, only the structural part.
+  # The syphilis build keeps its validation report (with the data-quality detail) on the
+  # runner: the validation runs through scripts/ci/quiet_step.sh, and the report reaches
+  # the run summary, and the failure summary its detail, only when the publication plan
+  # says "full" (a routine build once cleared). tests/import/test_syphilis_workflow.R
+  # checks the rest of that build's logging and publishing.
   syphilis <- file.path(dir, "build-syphilis-manager.yml")
   if (file.exists(syphilis)) {
     steps <- yaml::read_yaml(syphilis)$jobs$build$steps
-    step <- function(name) Filter(function(s) identical(s$name, name), steps)[[1]]
-    validate <- step("Validate structure"); failure <- step("Summarize the failure")
-    if (!identical(validate$env$HELD, "${{ steps.hold.outputs.held }}") ||
-        !grepl("sed '/^=== DATA QUALITY REPORT ===/,$d'", validate$run, fixed = TRUE) ||
-        !identical(failure$env$HELD, "${{ steps.hold.outputs.held }}") ||
-        !grepl("validation_structural.txt", failure$run, fixed = TRUE))
-      fail("build-syphilis-manager.yml: the validation log or failure summary shows the data-quality detail while held")
+    step <- function(name) { s <- Filter(function(s) identical(s$name, name), steps); if (length(s)) s[[1]] else list() }
+    validate <- step("Validate structure"); summary <- step("Summarize the build"); failure <- step("Summarize the failure")
+    plan <- "${{ steps.plan.outputs.detail }}"
+    if (!grepl("bash scripts/ci/quiet_step.sh _ci_outputs/validation_report.txt", validate$run %||% "", fixed = TRUE) ||
+        grepl("tee", validate$run %||% "", fixed = TRUE) ||
+        !identical(summary$env$DETAIL, plan) || !grepl('if [[ "$DETAIL" == full ]]', summary$run %||% "", fixed = TRUE) ||
+        !identical(failure$env$DETAIL, plan) || !grepl('[[ "$DETAIL" == full ]] && detail=(--detail)', failure$run %||% "", fixed = TRUE))
+      fail("build-syphilis-manager.yml: the validation report or failure detail can reach the log or a held summary")
   }
   list(failures = failures, checked = checked, files = length(files))
 }

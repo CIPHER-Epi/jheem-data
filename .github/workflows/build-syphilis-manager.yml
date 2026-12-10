@@ -1,5 +1,35 @@
 name: Build Syphilis Manager
 
+# Zoe's routine build: merge the promoted section files with the raw data and manager
+# dependencies (data_processing/syphilis.manager/syphilis.processing.for.merging/
+# syphilis.manager.merge.R), check the structure against the active spec, and (from main,
+# when not held) publish a dated release and update the spec. The defaults are unchanged.
+#
+# Inputs are read from this repository, except historical inputs: dated releases in
+# tfojo1/jheem_analyses listed in .github/historical-inputs.tsv, read from there and checked
+# against the SHA-256 recorded in that list (scripts/ci/manager_build.sh). An input missing
+# from its host is an error; neither host stands in for the other.
+#
+# Rebuilding an existing release: name its dated inputs and reference_release_tag. The
+# candidate must then reproduce that release (scripts/ci/check_reproduction.sh, the same
+# strict check as the shared build); validating it against the active spec is recorded,
+# and its review findings are compared with the reference's, but neither decides the
+# build. A rebuild never updates the spec, publishes a release or artifact, or saves the
+# package cache, and it installs packages into an empty library. r_version and
+# cran_snapshot_date pin the environment the release recorded.
+#
+# Logs and publishing, as in the shared build (manager-build.yml): the merge, the
+# validation, the spec generation and the comparisons can print data values, so each runs
+# through scripts/ci/quiet_step.sh with its output in a file under _ci_outputs on the
+# runner, which is discarded after the run; the job log gets fixed labels, counts, results
+# and digests. What a build may publish and show is decided once
+# (scripts/ci/publication_plan.sh): while .github/publication-hold holds manager-builds, or
+# for a rebuild, the run summary is compact (scripts/ci/syphilis_summary.sh), a failure
+# summary gives a fixed category, and nothing is uploaded, cached or released. A routine
+# build once cleared shows its validation report and the detailed failure summary,
+# uploads its evidence and (from main) releases, as before. One write is not held: a
+# routine build from main may commit an updated structural spec.
+
 on:
   workflow_dispatch:
     inputs:
@@ -28,6 +58,21 @@ on:
         required: false
         default: false
         type: boolean
+      reference_release_tag:
+        description: 'Rebuild: a dated syphilis-manager release this build must reproduce (empty for a routine build)'
+        required: false
+        default: ''
+        type: string
+      r_version:
+        description: 'R version (release for the current one)'
+        required: false
+        default: 'release'
+        type: string
+      cran_snapshot_date:
+        description: 'Install CRAN packages as of this date (YYYY-MM-DD); empty for the current ones'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -41,12 +86,39 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      DATA_REPO: ${{ github.repository }}
+      SECTIONS_RELEASE: ${{ inputs.sections_release_tag }}
+      RAW_RELEASE: ${{ inputs.raw_data_release_tag }}
+      DEPS_RELEASE: ${{ inputs.deps_release_tag }}
+      REFERENCE_TAG: ${{ inputs.reference_release_tag }}
+      FORCE_UPDATE_SPEC: ${{ inputs.force_update_spec }}
+      R_VERSION: ${{ inputs.r_version || 'release' }}
+      CRAN_SNAPSHOT_DATE: ${{ inputs.cran_snapshot_date }}
 
     steps:
       - name: Checkout jheem_analyses
         uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the build's settings
+        run: |
+          set -euo pipefail
+          for tag in "$SECTIONS_RELEASE" "$RAW_RELEASE" "$DEPS_RELEASE"; do
+            [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Malformed release tag '$tag'"; exit 1; }
+          done
+          if [[ -n "$REFERENCE_TAG" ]]; then
+            [[ "$REFERENCE_TAG" =~ ^syphilis-manager-v[0-9][0-9.]*$ ]] \
+              || { echo "reference_release_tag must be a dated syphilis-manager release"; exit 1; }
+            [[ "$FORCE_UPDATE_SPEC" != true ]] \
+              || { echo "A rebuild never changes the spec: force_update_spec can't be used with reference_release_tag"; exit 1; }
+          fi
+          [[ "$R_VERSION" =~ ^(release|[0-9]+\.[0-9]+(\.[0-9]+)?)$ ]] || { echo "Malformed r_version '$R_VERSION'"; exit 1; }
+          [[ -z "$CRAN_SNAPSHOT_DATE" || "$CRAN_SNAPSHOT_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+            || { echo "cran_snapshot_date must be YYYY-MM-DD"; exit 1; }
 
       - name: Check the publication hold
         # .github/publication-hold: while 'manager-builds' is held, this build publishes no
@@ -63,6 +135,36 @@ jobs:
             echo "> **Publication hold** (\`manager-builds\`): this build publishes no release or artifact from this repository yet; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Decide what this build may publish
+        # Read by the cache, summary, upload and release steps below. This build has no
+        # private caller and releases only from main.
+        id: plan
+        env:
+          HELD: ${{ steps.hold.outputs.held }}
+          REFERENCE: ${{ inputs.reference_release_tag }}
+          RETAIN: ''
+          PUBLISH: 'true'
+          GIT_REF: ${{ github.ref }}
+        run: bash scripts/ci/publication_plan.sh
+
+      - name: Resolve the inputs
+        # Before anything is installed: every input must exist on its host (historical
+        # inputs on the repository .github/historical-inputs.tsv names; others here).
+        run: |
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
+          check_historical_inputs
+          for tag in "$SECTIONS_RELEASE" "$RAW_RELEASE" "$DEPS_RELEASE" ${REFERENCE_TAG:+"$REFERENCE_TAG"}; do
+            resolve_input "$tag"
+          done
+          for pair in "$SECTIONS_RELEASE:Snapshot" "$RAW_RELEASE:Points to" "$DEPS_RELEASE:Points to"; do
+            tag=${pair%%:*}
+            [[ "$tag" == *latest* ]] || continue
+            dated=$(dated_release "$tag" "${pair#*:}")
+            [[ -n "$dated" ]] || { echo "Alias $tag on $DATA_REPO names no dated release"; exit 1; }
+            resolve_input "$dated"
+          done
+
       - name: Checkout jheem2
         uses: actions/checkout@v4
         with:
@@ -77,26 +179,40 @@ jobs:
         id: setup-r
         uses: r-lib/actions/setup-r@v2
         with:
-          r-version: 'release'
+          r-version: ${{ env.R_VERSION }}
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev
+          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev time
 
-      - name: Cache R packages
-        uses: actions/cache@v4
+      - name: Restore R packages
+        # Restore only; saved below only when the plan allows. A rebuild installs into an
+        # empty library (the clean install its release had to pass).
+        id: packages
+        if: inputs.reference_release_tag == ''
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.R_LIBS_USER }}
-          # Packages built under one R version can't be restored into another.
-          key: r-packages-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-${{ hashFiles('**/DESCRIPTION') }}
-          restore-keys: r-packages-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-
+          # Packages built under one R version, or from another CRAN date, are not restored.
+          key: r-packages-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-cran${{ inputs.cran_snapshot_date || 'current' }}-${{ hashFiles('**/DESCRIPTION') }}
+          restore-keys: r-packages-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-cran${{ inputs.cran_snapshot_date || 'current' }}-
+
+      - name: Choose the CRAN repository
+        # cran_snapshot_date: Posit Package Manager's binaries for this Ubuntu as of that date.
+        run: |
+          set -euo pipefail
+          if [[ -n "$CRAN_SNAPSHOT_DATE" ]]; then
+            codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+            echo "CRAN_REPO=https://packagemanager.posit.co/cran/__linux__/$codename/$CRAN_SNAPSHOT_DATE" >> "$GITHUB_ENV"
+          fi
 
       - name: Install R dependencies
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          install.packages(c("remotes", "jsonlite", "readxl", "dplyr", "stringr", "tidyr"))
+          if (nzchar(Sys.getenv("CRAN_REPO"))) options(repos = c(CRAN = Sys.getenv("CRAN_REPO")))
+          install.packages(c("remotes", "jsonlite", "digest", "readxl", "dplyr", "stringr", "tidyr"))
           remotes::install_github("tfojo1/locations")
           # bayesian.simulations imports distributions but doesn't name its GitHub home, so on an
           # empty library (e.g., a new R release) jheem2's Remotes install it first and it fails.
@@ -104,25 +220,40 @@ jobs:
           remotes::install_local("_jheem2", upgrade = "never")
         shell: Rscript {0}
 
+      - name: Save R packages
+        # Only when manager-builds is not held and the build is routine
+        # (scripts/ci/publication_plan.sh): a held build or a rebuild leaves no cache.
+        if: steps.packages.outputs.cache-hit != 'true' && steps.hold.outputs.held == 'false' && steps.plan.outputs.package_cache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-packages-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-cran${{ inputs.cran_snapshot_date || 'current' }}-${{ hashFiles('**/DESCRIPTION') }}
+
       - name: Download section files
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p _ci_inputs/sections
-          gh release download "${{ inputs.sections_release_tag }}" \
-            --dir _ci_inputs/sections \
-            --pattern "syphilis.manager_section*.rdata"
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
+          mkdir -p _ci_inputs/sections _ci_outputs
+          fetch_matching "$SECTIONS_RELEASE" _ci_inputs/sections "syphilis.manager_section*.rdata"
+          # The section files must be those of the release's manifest, when it has one.
+          if gh api "repos/$(input_host "$SECTIONS_RELEASE" | cut -d' ' -f2)/releases/tags/$SECTIONS_RELEASE" \
+               --jq '.assets[].name' | grep -qx SHA256SUMS.txt; then
+            fetch_input "$SECTIONS_RELEASE" _ci_inputs/sections_manifest SHA256SUMS.txt
+            tr -d '\r' < _ci_inputs/sections_manifest/SHA256SUMS.txt > _ci_inputs/sections_manifest/checked.txt
+            [[ "$(sed -E 's/^[0-9a-f]{64}  //' _ci_inputs/sections_manifest/checked.txt | sort)" == \
+               "$(cd _ci_inputs/sections && ls syphilis.manager_section*.rdata | sort)" ]] \
+              || { echo "The section files are not exactly those in $SECTIONS_RELEASE's manifest"; exit 1; }
+            (cd _ci_inputs/sections && sha256sum -c ../sections_manifest/checked.txt)
+          fi
           echo "Section files:"
           ls -lh _ci_inputs/sections/
 
       - name: Download raw data
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
           mkdir -p _ci_inputs/raw
-          gh release download "${{ inputs.raw_data_release_tag }}" \
-            --dir _ci_inputs/raw \
-            --pattern "data-raw-*.tar.gz"
+          fetch_matching "$RAW_RELEASE" _ci_inputs/raw "data-raw-*.tar.gz"
           for f in _ci_inputs/raw/data-raw-*.tar.gz; do
             tar -xzf "$f" -C _ci_inputs/raw --no-same-owner --no-same-permissions --delay-directory-restore
           done
@@ -132,77 +263,69 @@ jobs:
           ls -lh _ci_inputs/raw/data_raw/
 
       - name: Download manager dependencies
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p _ci_inputs/deps
-          gh release download "${{ inputs.deps_release_tag }}" \
-            --dir _ci_inputs/deps
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
+          fetch_input "$DEPS_RELEASE" _ci_inputs/deps
           echo "Dependency files:"
           ls -lh _ci_inputs/deps/
 
       - name: Verify downloads and record exact inputs
+        # Each file was checked as it was read (scripts/ci/manager_build.sh): a historical
+        # input against its listed SHA-256, any other against the digest GitHub publishes.
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SECTIONS_RELEASE: ${{ inputs.sections_release_tag }}
-          RAW_RELEASE: ${{ inputs.raw_data_release_tag }}
-          DEPS_RELEASE: ${{ inputs.deps_release_tag }}
           JHEEM2_REF: ${{ inputs.jheem2_ref }}
         run: |
           set -euo pipefail
+          source scripts/ci/manager_build.sh
           mkdir -p _ci_outputs
-
-          # Check each downloaded file against the SHA-256 digest GitHub publishes for it.
-          verify_release() {  # <tag> <dir>
-            local assets name digest checked=0
-            assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$1" \
-              --jq '.assets[] | "\(.name) \(.digest // "none")"')
-            while read -r name digest; do
-              [[ -f "$2/$name" ]] || continue
-              if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-                echo "${digest#sha256:}  $2/$name" | sha256sum -c --quiet -
-                checked=$((checked + 1))
-              else
-                echo "::warning::$1 publishes no digest for $name"
-              fi
-            done <<< "$assets"
-            echo "$1: $checked file(s) match their published digests"
-          }
-          verify_release "$SECTIONS_RELEASE" _ci_inputs/sections
-          verify_release "$RAW_RELEASE" _ci_inputs/raw
-          verify_release "$DEPS_RELEASE" _ci_inputs/deps
 
           # The dated release a *-latest alias copies, named on its "Points to" line (raw
           # data, dependencies) or "Snapshot" line (sections uploaded since 2026-10-28).
-          exact() {  # <tag>
+          exact() {  # <tag> <label>
             if [[ "$1" != *latest* ]]; then echo "$1"; return; fi
             local dated
-            dated=$(gh release view "$1" --repo "$GITHUB_REPOSITORY" --json body -q .body \
-              | sed -E -n 's/^\*\*(Points to|Snapshot):\*\* `([^`]*)`.*/\2/p' | head -1)
+            dated=$(dated_release "$1" "$2")
             echo "${dated:-none}"
           }
-          SECTIONS_EXACT=$(exact "$SECTIONS_RELEASE")
-          # Sections taken through the alias must also match the snapshot it names.
+          SECTIONS_EXACT=$(exact "$SECTIONS_RELEASE" Snapshot)
+          # Sections taken through the alias must also match the snapshot it names (the
+          # digests it publishes; the files are not downloaded again).
           if [[ "$SECTIONS_EXACT" != none && "$SECTIONS_EXACT" != "$SECTIONS_RELEASE" ]]; then
-            verify_release "$SECTIONS_EXACT" _ci_inputs/sections
+            gh api "repos/$DATA_REPO/releases/tags/$SECTIONS_EXACT" \
+              --jq '.assets[] | select(.name | test("^syphilis\\.manager_section.*\\.rdata$")) | "\(.digest | sub("^sha256:"; ""))  _ci_inputs/sections/\(.name)"' \
+              > _ci_inputs/snapshot_digests.txt
+            [[ $(wc -l < _ci_inputs/snapshot_digests.txt) -eq $(ls _ci_inputs/sections/syphilis.manager_section*.rdata | wc -l) ]] \
+              || { echo "$SECTIONS_EXACT does not hold the same section files as $SECTIONS_RELEASE"; exit 1; }
+            sha256sum -c _ci_inputs/snapshot_digests.txt
           fi
+          package_sha() {  # <package>
+            Rscript -e "x <- packageDescription('$1')\$RemoteSha; cat(if (is.null(x)) 'unknown' else x)"
+          }
 
           {
             echo "analyses_commit=$GITHUB_SHA"
+            echo "data_repository=$DATA_REPO"
+            echo "historical_inputs_sha256=$(sha256sum .github/historical-inputs.tsv | cut -d' ' -f1)"
+            echo "reference_release=${REFERENCE_TAG:-none}"
             echo "jheem2_ref=$JHEEM2_REF"
             echo "jheem2_commit=$(git -C _jheem2 rev-parse HEAD)"
-            echo "locations_commit=$(Rscript -e 'x <- packageDescription("locations")$RemoteSha; cat(if (is.null(x)) "unknown" else x)')"
+            echo "locations_commit=$(package_sha locations)"
+            echo "distributions_commit=$(package_sha distributions)"
+            echo "bayesian_simulations_commit=$(package_sha bayesian.simulations)"
+            echo "r_version_requested=$R_VERSION"
+            echo "cran_snapshot=${CRAN_SNAPSHOT_DATE:-unpinned}"
             echo "r_version=$(Rscript -e 'cat(R.version$major, R.version$minor, sep = ".")')"
             # Sections uploaded before 2026-10-28 have no dated snapshot; the files'
             # digests are then the record of which sections were used.
             echo "sections_release=$SECTIONS_RELEASE"
             echo "sections_exact=$SECTIONS_EXACT"
-            echo "sections_published_at=$(gh release view "$SECTIONS_RELEASE" --repo "$GITHUB_REPOSITORY" --json publishedAt -q .publishedAt)"
+            echo "sections_published_at=$(gh release view "$SECTIONS_RELEASE" --repo "$(input_host "$SECTIONS_RELEASE" | cut -d' ' -f2)" --json publishedAt -q .publishedAt)"
             echo "sections_files_sha256=$(cd _ci_inputs/sections && sha256sum syphilis.manager_section*.rdata | sha256sum | cut -d' ' -f1)"
             echo "raw_data_release=$RAW_RELEASE"
-            echo "raw_data_exact=$(exact "$RAW_RELEASE")"
+            echo "raw_data_exact=$(exact "$RAW_RELEASE" "Points to")"
             echo "deps_release=$DEPS_RELEASE"
-            echo "deps_exact=$(exact "$DEPS_RELEASE")"
+            echo "deps_exact=$(exact "$DEPS_RELEASE" "Points to")"
             sha256sum _ci_inputs/sections/*.rdata _ci_inputs/raw/*.tar.gz _ci_inputs/deps/*
           } > _ci_outputs/input_identity.txt
           cat _ci_outputs/input_identity.txt
@@ -219,114 +342,199 @@ jobs:
           find _ci_root -maxdepth 3 -type f | head -20
 
       - name: Run merge pipeline
+        # The merge prints data values: its output stays in build_log.txt on the runner.
         env:
           Q_ROOT: _ci_root
           OUTPUT_DIR: _ci_outputs
           ARCHIVE_DIR: _ci_outputs
           CACHED_DIR: _ci_outputs
         run: |
-          set -o pipefail
+          set -euo pipefail
           mkdir -p _ci_outputs
-          Rscript -e "
-            library(jheem2)
-            library(locations)
-            library(dplyr)
-            library(readxl)
-            library(stringr)
-            library(tidyr)
-            source('data_processing/syphilis.manager/syphilis.processing.for.merging/syphilis.manager.merge.R')
-            writeLines(capture.output(sessionInfo()), '_ci_outputs/session_info.txt')
-          " 2>&1 | tee _ci_outputs/build_log.txt
+          bash scripts/ci/quiet_step.sh _ci_outputs/build_log.txt \
+            /usr/bin/time -v -o _ci_outputs/resource_metrics.txt Rscript -e "
+              library(jheem2)
+              library(locations)
+              library(dplyr)
+              library(readxl)
+              library(stringr)
+              library(tidyr)
+              source('data_processing/syphilis.manager/syphilis.processing.for.merging/syphilis.manager.merge.R')
+              writeLines(capture.output(sessionInfo()), '_ci_outputs/session_info.txt')
+            "
+          sha256sum _ci_outputs/syphilis.manager.rdata > _ci_outputs/candidate_sha256.txt
+          echo "Candidate SHA-256: $(cut -c1-64 _ci_outputs/candidate_sha256.txt)"
+          awk -F': ' '/Elapsed \(wall clock\)|Maximum resident set size/ {print "Merge " $1 ": " $2}' \
+            _ci_outputs/resource_metrics.txt | sed -E 's/^Merge[[:space:]]+/Merge /'
 
       - name: Validate structure
+        # Against the active spec. Its report (structural messages and the data-quality
+        # report) stays in validation_report.txt on the runner; the log gets counts
+        # (scripts/ci/syphilis_validation_summary.sh). For a routine build: regressions stop
+        # the build unless force_update_spec; additions update the spec from main. For a
+        # rebuild the result is recorded only: the reproduction check below decides.
         id: validation
         env:
-          HELD: ${{ steps.hold.outputs.held }}
+          FORCE: ${{ inputs.force_update_spec }}
         run: |
+          set -uo pipefail
+          # Its exit status says what to do (0 pass, 1 regressions, 2 additions): collected
+          # explicitly, since steps run with bash -e.
           set +e
-          set -o pipefail
-          if [[ "$HELD" != false ]]; then
-            # Publication hold: the data-quality detail stays on the runner; the log shows
-            # the structural checks.
-            Rscript data_processing/syphilis.manager/validation/run_validation.R \
-              _ci_outputs/syphilis.manager.rdata > _ci_outputs/validation_report.txt 2>&1
-            EXIT_CODE=$?
-            sed '/^=== DATA QUALITY REPORT ===/,$d' _ci_outputs/validation_report.txt \
-              | tee _ci_outputs/validation_structural.txt
-          else
-            Rscript data_processing/syphilis.manager/validation/run_validation.R \
-              _ci_outputs/syphilis.manager.rdata \
-              2>&1 | tee _ci_outputs/validation_report.txt
-            EXIT_CODE=$?
-          fi
+          bash scripts/ci/quiet_step.sh _ci_outputs/validation_report.txt \
+            Rscript data_processing/syphilis.manager/validation/run_validation.R _ci_outputs/syphilis.manager.rdata
+          status=$?
           set -e
-
-          # Exit codes: 0 = clean pass, 1 = regressions, 2 = pass with additions
-          if [ $EXIT_CODE -eq 0 ]; then
-            echo "spec_action=none" >> "$GITHUB_OUTPUT"
-          elif [ $EXIT_CODE -eq 2 ]; then
-            echo "spec_action=auto_update" >> "$GITHUB_OUTPUT"
-          elif [ $EXIT_CODE -eq 1 ] && [ "${{ inputs.force_update_spec }}" = "true" ]; then
-            echo "spec_action=force_update" >> "$GITHUB_OUTPUT"
-          else
+          bash scripts/ci/syphilis_validation_summary.sh _ci_outputs/validation_report.txt "$status" \
+            _ci_outputs/validation_summary.json || exit 1
+          jq -r '"Structural validation: \(.outcome); \(.structural.checks) checks, \(.structural.passed) passed, \(.structural.failed) failed; \(.structural.warnings) warnings, \(.structural.notices) notices",
+                 "Data quality: \(.dimension_sanity.issues) dimension issues (\(.dimension_sanity.known_suppressed) known suppressed); marginals: \(.marginals.checked) checked, \(.marginals.ok) ok, \(.marginals.discrepancies) with discrepancies, \(.marginals.errors) errors"' \
+            _ci_outputs/validation_summary.json
+          outcome=$(jq -r .outcome _ci_outputs/validation_summary.json)
+          action=none
+          if [[ "$outcome" == error ]]; then
+            echo "The validation did not complete (exit status $status); its log is validation_report.txt on the runner."
+            exit 1
+          elif [[ -n "$REFERENCE_TAG" ]]; then
+            action=unchanged_rebuild
+          elif [[ "$outcome" == additions ]]; then
+            action=auto_update
+          elif [[ "$outcome" == fail && "$FORCE" == true ]]; then
+            action=force_update
+          elif [[ "$outcome" == fail ]]; then
+            echo "$action" > _ci_outputs/spec_action.txt
             echo "Structural regressions detected. If these are intentional, re-run with force_update_spec=true."
             exit 1
           fi
+          echo "$action" > _ci_outputs/spec_action.txt
+          echo "spec_action=$action" >> "$GITHUB_OUTPUT"
+          update=false; [[ "$action" == auto_update || "$action" == force_update ]] && update=true
+          echo "spec_update=$update" >> "$GITHUB_OUTPUT"
+          echo "Spec: $action"
+
+      - name: Check that the candidate reproduces the reference
+        # A rebuild must reproduce its release completely (the bytes differ from build to
+        # build). The comparison's output stays in files on the runner.
+        if: inputs.reference_release_tag != ''
+        run: |
+          set -euo pipefail
+          bash scripts/ci/check_reproduction.sh "$REFERENCE_TAG" syphilis.manager.rdata \
+            _ci_outputs/syphilis.manager.rdata _ci_outputs
+
+      - name: Compare the review findings with the reference's
+        # Informational: the counts of the validation and data-quality reports (not their
+        # text) against those of the reference's own validation report, when it is a listed
+        # historical input. A difference does not fail the rebuild: it says the validation
+        # code, spec or known issues changed since the reference was built.
+        if: inputs.reference_release_tag != ''
+        run: |
+          set -uo pipefail
+          source scripts/ci/manager_build.sh
+          if historical_rows "$REFERENCE_TAG" | cut -f1 | grep -qx validation_report.txt; then
+            if fetch_input "$REFERENCE_TAG" _ci_inputs/reference_validation validation_report.txt > /dev/null \
+               && bash scripts/ci/syphilis_validation_summary.sh _ci_inputs/reference_validation/validation_report.txt \
+                    - \
+                    _ci_outputs/reference_validation_summary.json \
+               && bash scripts/ci/syphilis_validation_summary.sh --compare _ci_outputs/validation_summary.json \
+                    _ci_outputs/reference_validation_summary.json _ci_outputs/review_findings.json; then
+              jq -r '"Review findings as the reference'"'"'s: \(if .match then "yes" else "no" end); \([.fields[] | select(.same != true)] | length) of \(.fields | length) counts differ"' \
+                _ci_outputs/review_findings.json
+            else
+              echo "Review findings: the reference's validation report could not be compared"
+            fi
+          else
+            echo "Review findings: the reference's validation report is not a listed input; not compared"
+          fi
 
       - name: Auto-update spec
-        # Only main builds change the spec; builds from other branches are checks.
-        if: >-
-          github.ref == 'refs/heads/main' &&
-          (steps.validation.outputs.spec_action == 'auto_update' ||
-          steps.validation.outputs.spec_action == 'force_update')
+        # Only routine builds from main change the spec; builds from other branches are
+        # checks, and a rebuild never changes it. Not under the publication hold (a
+        # structural spec, not a release).
+        if: github.ref == 'refs/heads/main' && inputs.reference_release_tag == '' && steps.validation.outputs.spec_update == 'true'
+        env:
+          JHEEM2_REF: ${{ inputs.jheem2_ref }}
         run: |
+          set -euo pipefail
           # Save current report as the diff (shows what changed before regeneration)
           cp _ci_outputs/validation_report.txt _ci_outputs/spec_diff.txt
-
-          Rscript data_processing/syphilis.manager/validation/generate_spec.R \
-            _ci_outputs/syphilis.manager.rdata
+          bash scripts/ci/quiet_step.sh _ci_outputs/spec_generate_log.txt \
+            Rscript data_processing/syphilis.manager/validation/generate_spec.R _ci_outputs/syphilis.manager.rdata
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data_processing/syphilis.manager/validation/syphilis_manager_spec.json
-          git diff --cached --quiet && echo "No spec changes" || \
-            git commit -m "Auto-update syphilis manager spec
+          if git diff --cached --quiet; then
+            echo "No spec changes"
+          else
+            git commit -q -m "Auto-update syphilis manager spec
 
-          Sections: ${{ inputs.sections_release_tag }}
-          Raw data: ${{ inputs.raw_data_release_tag }}
-          Dependencies: ${{ inputs.deps_release_tag }}
-          jheem2: ${{ inputs.jheem2_ref }}"
-          git push
+          Sections: $SECTIONS_RELEASE
+          Raw data: $RAW_RELEASE
+          Dependencies: $DEPS_RELEASE
+          jheem2: $JHEEM2_REF"
+            git push
+            echo "Spec updated: $(git rev-parse HEAD)"
+          fi
+
+      - name: Summarize the build
+        # The validation report only for a routine build once publishing is cleared (it is
+        # also in the release notes and the artifact); otherwise fixed fields only.
+        env:
+          DETAIL: ${{ steps.plan.outputs.detail }}
+        run: |
+          set -euo pipefail
+          if [[ "$DETAIL" == full ]]; then
+            {
+              echo "<details>"
+              echo "<summary>Validation Report (click to expand)</summary>"
+              echo
+              echo '```'
+              cat _ci_outputs/validation_report.txt
+              echo '```'
+              echo
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            bash scripts/ci/syphilis_summary.sh _ci_outputs >> "$GITHUB_STEP_SUMMARY"
+            printf '\n> Compact summary: this build is held (`.github/publication-hold`) or rebuilds a reference release, so its review detail is not shown here.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Summary written ($DETAIL)."
 
       - name: Summarize the failure
-        # The error that stopped the build, on the run's summary page.
+        # The step and error that stopped the build, on the run's summary page: a fixed
+        # category when held or a rebuild, the detail for a routine build once cleared (its
+        # logs are then in its artifact).
         if: failure()
         env:
-          HELD: ${{ steps.hold.outputs.held }}
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
-          report=_ci_outputs/validation_report.txt detail=(--detail)
-          # Publication hold: a fixed category, from the structural checks' log, not the
-          # data-quality detail; the detailed summary once cleared, as before.
-          [[ "$HELD" != false ]] && { report=_ci_outputs/validation_structural.txt; detail=(); }
-          bash scripts/summarize_build_failure.sh "${detail[@]}" _ci_outputs/build_log.txt \
-            "$report" >> "$GITHUB_STEP_SUMMARY"
+          detail=(); [[ "$DETAIL" == full ]] && detail=(--detail)
+          # Only to the summary: echoed to the console, error lines would become annotations.
+          TIME_METRICS=_ci_outputs/resource_metrics.txt bash scripts/summarize_build_failure.sh "${detail[@]}" _ci_outputs/build_log.txt \
+            _ci_outputs/validation_report.txt _ci_outputs/reference_summary.txt _ci_outputs/reference_assessment.txt \
+            _ci_outputs/spec_generate_log.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "Build failed; the summary page names the step and the kind of error."
 
       - name: Upload build artifacts
-        # Not while 'manager-builds' is held (.github/publication-hold).
-        if: always() && steps.hold.outputs.held == 'false'
+        # A routine build once 'manager-builds' is cleared (scripts/ci/publication_plan.sh);
+        # never while held, nor for a rebuild.
+        if: always() && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: syphilis-manager-build
           path: |
             _ci_outputs/build_log.txt
             _ci_outputs/validation_report.txt
+            _ci_outputs/validation_summary.json
             _ci_outputs/spec_diff.txt
             _ci_outputs/input_identity.txt
+            _ci_outputs/input_sources.tsv
+            _ci_outputs/resource_metrics.txt
             _ci_outputs/session_info.txt
 
       # A check from another branch publishes nothing, so keep its manager to compare.
       - name: Upload candidate manager
-        if: success() && github.ref != 'refs/heads/main' && steps.hold.outputs.held == 'false'
+        if: success() && github.ref != 'refs/heads/main' && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: syphilis-manager-candidate
@@ -335,10 +543,11 @@ jobs:
 
       - name: Create versioned release
         # Runs from other branches are checks only and never publish; nor does any run
-        # while 'manager-builds' is held (.github/publication-hold).
-        if: success() && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false'
+        # while 'manager-builds' is held (.github/publication-hold), nor a rebuild.
+        if: success() && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPEC_ACTION: ${{ steps.validation.outputs.spec_action }}
+          JHEEM2_REF: ${{ inputs.jheem2_ref }}
         run: |
           VERSION_TAG="syphilis-manager-v$(date +%Y.%m.%d)"
           # Append sequence number if tag already exists (multiple builds in a day)
@@ -351,7 +560,6 @@ jobs:
           fi
 
           # Build release notes with embedded validation report
-          SPEC_ACTION="${{ steps.validation.outputs.spec_action }}"
           if [ "$SPEC_ACTION" = "auto_update" ]; then
             SPEC_NOTE="Spec: auto-updated (additive changes)"
           elif [ "$SPEC_ACTION" = "force_update" ]; then
@@ -366,12 +574,12 @@ jobs:
           NOTES="## Build Info
           | Input | Release | Exact version |
           |---|---|---|
-          | **Sections** | \`${{ inputs.sections_release_tag }}\` | $SECTIONS_VERSION, files \`$(id sections_files_sha256 | cut -c1-12)\` |
-          | **Raw Data** | \`${{ inputs.raw_data_release_tag }}\` | \`$(id raw_data_exact)\` |
-          | **Dependencies** | \`${{ inputs.deps_release_tag }}\` | \`$(id deps_exact)\`, surveillance \`$(digest _ci_inputs/deps/surveillance.manager.rdata)\` |
-          | **jheem2** | \`${{ inputs.jheem2_ref }}\` | \`$(id jheem2_commit | cut -c1-8)\` |
+          | **Sections** | \`$SECTIONS_RELEASE\` | $SECTIONS_VERSION, files \`$(id sections_files_sha256 | cut -c1-12)\` |
+          | **Raw Data** | \`$RAW_RELEASE\` | \`$(id raw_data_exact)\` |
+          | **Dependencies** | \`$DEPS_RELEASE\` | \`$(id deps_exact)\`, surveillance \`$(digest _ci_inputs/deps/surveillance.manager.rdata)\` |
+          | **jheem2** | \`$JHEEM2_REF\` | \`$(id jheem2_commit | cut -c1-8)\` |
           | **locations** | default branch | \`$(id locations_commit | cut -c1-8)\` |
-          | **R** | release | $(id r_version) |
+          | **R** | \`$R_VERSION\` | $(id r_version), CRAN packages $(id cran_snapshot) |
           | **Commit** | | \`${GITHUB_SHA:0:7}\` |
           | **Status** | | $SPEC_NOTE |
 

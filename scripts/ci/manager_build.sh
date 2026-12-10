@@ -121,6 +121,34 @@ fetch_input() {  # <tag> <dir> [asset ...]
   done
 }
 
+# Download every asset of a release whose name matches a shell pattern, verifying each (see
+# fetch_input). For a historical tag, every matching asset its original release publishes
+# must be listed, so a build that reads "all raw archives" can't read only the ones a
+# narrower list happens to name.
+fetch_matching() {  # <tag> <dir> <pattern>
+  local tag=$1 dir=$2 pattern=$3
+  local kind host release name listed
+  read -r kind host < <(input_host "$tag") || return 1
+  release=$(gh api "repos/$host/releases/tags/$tag" 2>/dev/null) || { resolve_input "$tag"; return 1; }
+  local matching=() missing=()
+  while IFS= read -r name; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    [[ -n "$name" && "$name" == $pattern ]] && matching+=("$name")
+  done < <(jq -r '.assets[].name' <<< "$release")
+  (( ${#matching[@]} )) || { echo "$tag on $host publishes no asset matching $pattern"; return 1; }
+  if [[ "$kind" == historical ]]; then
+    listed=$(historical_rows "$tag" | cut -f1) || return 1
+    for name in "${matching[@]}"; do
+      grep -qxF -- "$name" <<< "$listed" || missing+=("$name")
+    done
+    if (( ${#missing[@]} )); then
+      echo "$tag publishes ${#matching[@]} assets matching $pattern on $host; $HISTORICAL_INPUTS does not list ${#missing[@]} of them: ${missing[*]}"
+      return 1
+    fi
+  fi
+  fetch_input "$tag" "$dir" "${matching[@]}"
+}
+
 # Download one release asset and verify it (see fetch_input for where it comes from).
 download_verified() {  # <tag> <asset> <dir>
   fetch_input "$1" "$3" "$2"
