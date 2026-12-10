@@ -16,3 +16,18 @@ census-sections-v2026.11.05	SHA256SUMS.txt	tfojo1/jheem_analyses	946fc4f06ee22c1
 census-sections-v2026.11.05	provenance.json	tfojo1/jheem_analyses	96ae3eb90cd4487b971238bc759c34c95600987d7d7b9130b62d5db468afc1ab
 census-manager-v2026.11.04	census.manager.rdata	tfojo1/jheem_analyses	102d8cdedec835b5b16e56bb62df59aeca7c5de2e73ba4d6413f316744ebdabd
 census-manager-v2026.11.05	census.manager.rdata	tfojo1/jheem_analyses	e96e21d882bdb4da6476ab04e9313aa23a0b6d669e8989e54d952b5a01961762
+#
+# The December 2 HIV surveillance build (hiv-surveillance-manager-v2026.12.02): its
+# sections, its baseline, the movement archive and the consumer check's syphilis manager
+# (its input_identity.txt), and the published result. The census is listed above. Each
+# digest is the one the December 2 build recorded and tfojo1/jheem_analyses publishes.
+hiv-sections-v2026.11.30	surveillance.manager_section1.rdata	tfojo1/jheem_analyses	6f418a1d49614ca84254f92013ce56f7f1d97e4bdbc08dd224319a729bc02f23
+hiv-sections-v2026.11.30	surveillance.manager_section2.rdata	tfojo1/jheem_analyses	857d886e592e1790842e9a577c97b7a5e46c8c8e22a679f1931e5f5ef35b62b3
+hiv-sections-v2026.11.30	surveillance.manager_section3.rdata	tfojo1/jheem_analyses	f52681dc7d1cb3ad88eb2624e9466ad9216ef0b7d416843d55c0f16a0f4d6f11
+hiv-sections-v2026.11.30	surveillance.manager_section4.rdata	tfojo1/jheem_analyses	d99829eaeb25fe075101ab52a1c7942b64a494a2aec007b83340339c1af7689e
+hiv-sections-v2026.11.30	surveillance.manager_section5.rdata	tfojo1/jheem_analyses	aa2144ce102f53fa3b53a8a760cc478fc7a72f0f6a451585af7f2efd5d600383
+hiv-sections-v2026.11.30	SHA256SUMS.txt	tfojo1/jheem_analyses	009c1f233301f7c298be14934efe6105fbcce62968814c3097c7e91761531831
+hiv-surveillance-manager-v2026.11.12	surveillance.manager.rdata	tfojo1/jheem_analyses	2ebff7ca2e9821a68db9721b9d37810bdc429b47759f65f85635f8ecd92749e2
+data-raw-v2026.11.05	data-raw-movement.tar.gz	tfojo1/jheem_analyses	be9ba2c8d9852475c814c55ff101579f94ce8e32dc386314889db85817f2b8fa
+syphilis-manager-v2026.10.30	syphilis.manager.rdata	tfojo1/jheem_analyses	3fad396bd63569f06b9fe4340d8422cf56adf33fdc9d439d6d5c3b200c4ddadc
+hiv-surveillance-manager-v2026.12.02	surveillance.manager.rdata	tfojo1/jheem_analyses	7700897d341e6202057f7dfeffc8d0cb7999f0d16114908736691ac4e6f4f70d
