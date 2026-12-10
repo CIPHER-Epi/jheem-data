@@ -69,9 +69,18 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   each asset must have. Those are read from there and nowhere else; every other input,
   and every `*-latest` alias, only from this repository. An input missing from its host
   is an error. Each build records where every input came from in `input_sources.tsv`.
-  So far the list holds the November 5 census build's sections, its November 4 baseline
-  and the published November 5 census (`reference_release_tag`, which a rebuild must
-  reproduce). The syphilis and HIV inputs are not listed yet.
+  The list is tracked: if it is missing, empty or unreadable, no input is read at all
+  (its tags are never taken for new ones). So far it holds the November 5 census build's
+  sections, its November 4 baseline and the published November 5 census. The syphilis
+  and HIV inputs are not listed yet.
+- **Reproducing a release.** A build that names `reference_release_tag` must reproduce
+  that release completely: `census/compare.R` (the comparison the November 5
+  reproduction uses) must exit 0, and `validation/assess_reproduction.R` requires a
+  complete report about exactly the reference and the candidate, no structural
+  difference, every array compared, no changed cell, identical data and every verified
+  metadata field equal (`reference_check.json`). The candidate's differences from its
+  baseline (for the November 5 census, the known November 4 changes) are reviewed
+  separately and only mark the build as needing review.
 - **Private SHIELD check (census).** A private repository can call `manager-build.yml`
   to build from this repository's code at an exact commit (`source_repository`,
   `source_ref`) and keep the candidate as its own private artifact (`retain_candidate`)

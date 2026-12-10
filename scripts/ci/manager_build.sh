@@ -12,20 +12,33 @@
 #   - Every other input, including every *-latest alias, is read from DATA_REPO only, and
 #     checked against the digest GitHub publishes for it.
 # Neither host stands in for the other: an input missing from its host is an error.
+# The list is tracked and must be readable: if it is missing, empty (no bytes) or
+# unreadable, no input is read at all, rather than its tags being taken for new ones. A
+# list with no entries (only its comments) says there are no historical inputs.
 # Each asset read is recorded in _ci_outputs/input_sources.tsv when _ci_outputs exists.
 DATA_REPO="${DATA_REPO:-${REPO:-}}"
 HISTORICAL_INPUTS="${HISTORICAL_INPUTS:-.github/historical-inputs.tsv}"
 
-# The listed rows (asset, repository, sha256) for one historical tag; nothing if not listed.
+# Succeeds only if the historical inputs list is a readable, non-empty file.
+historical_list_readable() {
+  if [[ ! -f "$HISTORICAL_INPUTS" || ! -r "$HISTORICAL_INPUTS" || ! -s "$HISTORICAL_INPUTS" ]]; then
+    echo "The historical inputs list $HISTORICAL_INPUTS is missing, empty or unreadable: no input is read" >&2
+    return 1
+  fi
+}
+
+# The listed rows (asset, repository, sha256) for one historical tag; nothing if not
+# listed. Fails if the list can't be read.
 historical_rows() {  # <tag>
-  [[ -f "$HISTORICAL_INPUTS" ]] || return 0
-  awk -F'\t' -v t="$1" '$0 !~ /^#/ && $1 == t {print $2 "\t" $3 "\t" $4}' "$HISTORICAL_INPUTS"
+  historical_list_readable || return 1
+  awk -F'\t' -v t="$1" '$0 !~ /^#/ && $1 == t {print $2 "\t" $3 "\t" $4}' "$HISTORICAL_INPUTS" \
+    || { echo "Could not read $HISTORICAL_INPUTS: no input is read" >&2; return 1; }
 }
 
 # Check the historical inputs list: dated tags only (no alias), one row per tag and asset,
 # a repository and a SHA-256 on each. Exits non-zero (with the bad lines) otherwise.
 check_historical_inputs() {
-  [[ -f "$HISTORICAL_INPUTS" ]] || { echo "No historical inputs list ($HISTORICAL_INPUTS)"; return 0; }
+  historical_list_readable || return 1
   local bad
   bad=$(awk -F'\t' '$0 !~ /^#/ && NF {
       if (NF < 4 || $1 !~ /^[A-Za-z0-9._-]+$/ || $1 ~ /latest/ || $2 !~ /^[A-Za-z0-9._-]+$/ ||
@@ -36,8 +49,9 @@ check_historical_inputs() {
 
 # Where a tag is read from: "historical <repository>" or "new <DATA_REPO>".
 input_host() {  # <tag>
-  local repos
-  repos=$(historical_rows "$1" | cut -f2 | sort -u)
+  local rows repos
+  rows=$(historical_rows "$1") || return 1
+  repos=$(printf '%s\n' "$rows" | awk -F'\t' 'NF >= 2 {print $2}' | sort -u)
   if [[ -n "$repos" ]]; then
     [[ $(wc -l <<< "$repos") -eq 1 ]] || { echo "Historical tag $1 is listed under more than one repository" >&2; return 1; }
     echo "historical $repos"

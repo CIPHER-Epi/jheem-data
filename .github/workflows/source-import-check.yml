@@ -23,6 +23,9 @@ on:
       - 'scripts/ci/manager_build.sh'
       - 'scripts/ci/private_retention.sh'
       - '.github/historical-inputs.tsv'
+      - 'census/compare.R'
+      - 'census/assessment.R'
+      - 'validation/**'
       - 'scripts/upload_*.R'
   workflow_dispatch:
 
@@ -107,3 +110,6 @@ jobs:
 
       - name: Build input sources and private retention (stub gh)
         run: bash tests/import/test_input_sources.sh
+
+      - name: The build's reference reproduction step (stub gh and comparison)
+        run: Rscript tests/import/test_reference_step.R

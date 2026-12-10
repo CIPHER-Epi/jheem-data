@@ -74,10 +74,11 @@ list="$box/historical-inputs.tsv"
 printf '# test list\ncensus-sections-v2026.11.05\ts1.rdata\t%s\t%s\ncensus-sections-v2026.11.05\tSHA256SUMS.txt\t%s\t%s\ncensus-manager-v2026.11.04\tcensus.manager.rdata\t%s\t%s\ncensus-manager-v2026.11.05\tcensus.manager.rdata\t%s\t%s\n' \
   "$OLD" "$(sha one)" "$OLD" "$(sha sums)" "$OLD" "$(sha baseline)" "$OLD" "$(sha original)" > "$list"
 
-run() {  # <name> <bash snippet>; runs in a fresh work dir with the helpers sourced
+run() {  # <name> <bash snippet> [historical list]; a fresh work dir, the helpers sourced, and
+         # set -euo pipefail as the workflow steps run
   local work="$box/work-$1"; mkdir -p "$work/_ci_outputs"; : > "$box/calls"
   (cd "$work" && PATH="$box/bin:$PATH" GH_STUB_BOX="$box" REPO=CIPHER-Epi/private-check DATA_REPO="$NEW" \
-     HISTORICAL_INPUTS="$list" bash -c "source '$root/scripts/ci/manager_build.sh'; $2") > "$box/out-$1" 2>&1
+     HISTORICAL_INPUTS="${3:-$list}" bash -c "set -euo pipefail; source '$root/scripts/ci/manager_build.sh'; $2") > "$box/out-$1" 2>&1
 }
 hosts() { cut -d' ' -f1 "$box/calls" | sort -u | paste -sd' ' -; }
 
@@ -111,7 +112,7 @@ run unlisted 'fetch_input census-manager-v2026.10.25 u census.manager.rdata'
 run alias 'resolve_input census-sections-latest'
 [[ $? -ne 0 && "$(hosts)" == "$NEW" ]] && pass "an alias missing from the data repository fails, without trying $OLD" \
   || fail "alias resolve: $(cat "$box/out-alias"); hosts: $(hosts)"
-run aliasdated 'd=$(dated_release census-sections-latest Snapshot); [[ -z "$d" ]]'
+run aliasdated 'd=$(dated_release census-sections-latest Snapshot) || d=""; [[ -z "$d" ]]'
 [[ $? -eq 0 && "$(hosts)" == "$NEW" ]] && pass "an alias is resolved on the data repository only" \
   || fail "dated_release read $(hosts)"
 
@@ -126,6 +127,29 @@ for bad in $'census-sections-latest\tx\ttfojo1/jheem_analyses\t'"$(sha x)" \
   (HISTORICAL_INPUTS="$box/bad.tsv" REPO=x bash -c "source '$root/scripts/ci/manager_build.sh'; check_historical_inputs") > /dev/null 2>&1 \
     && fail "malformed list accepted: ${bad:0:40}" || pass "malformed list refused: ${bad:0:40}…"
 done
+
+# The historical list fails closed: missing, empty, a directory or unreadable, no input
+# of any kind is read, and its historical tags are never taken for new ones.
+empty="$box/empty.tsv"; : > "$empty"
+mkdir -p "$box/dir.tsv"
+unreadable="$box/unreadable.tsv"; cp "$list" "$unreadable"; chmod 000 "$unreadable"
+cases="missing:$box/no-such-list.tsv empty:$empty directory:$box/dir.tsv"
+if [[ -r "$unreadable" ]]; then echo "skip unreadable list case (running as root)"; else cases="$cases unreadable:$unreadable"; fi
+for c in $cases; do
+  what=${c%%:*}; file=${c#*:}
+  for snippet in 'resolve_input census-manager-v2026.11.04' 'fetch_input census-manager-v2026.11.04 x census.manager.rdata' \
+                 'resolve_input census-manager-v2027.01.01' 'check_historical_inputs'; do
+    run "closed-$what" "$snippet" "$file"
+    if [[ $? -ne 0 && ! -s "$box/calls" ]] && grep -q "missing, empty or unreadable" "$box/out-closed-$what"; then :
+    else fail "a $what list: '$snippet' went ahead (hosts: $(hosts)): $(cat "$box/out-closed-$what")"; continue 2; fi
+  done
+  pass "a $what historical list stops every input, contacting no host"
+done
+chmod 600 "$unreadable"
+comments="$box/comments.tsv"; printf '# no historical inputs\n' > "$comments"
+run comments 'check_historical_inputs && resolve_input census-manager-v2027.01.01' "$comments"
+[[ $? -eq 0 && "$(hosts)" == "$NEW" ]] && pass "a list with no entries (only comments) reads every input from the data repository" \
+  || fail "comments-only list: $(cat "$box/out-comments")"
 
 # Private retention: only a private repository other than the source, on a clean answer.
 retention() {  # <running> <source>

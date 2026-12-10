@@ -398,24 +398,39 @@ jobs:
           [[ $status -eq 0 || $status -eq 1 ]]
 
       - name: Check that the candidate reproduces the reference
-        # A rebuild of an existing release must hold the same data and pass every
-        # structural check against it (its file's bytes differ from build to build).
+        # A rebuild of an existing release must reproduce it completely (its file's bytes
+        # differ from build to build). census/compare.R compares the two managers, as the
+        # November 5 reproduction does; validation/assess_reproduction.R then requires that
+        # comparison to have exited 0 with a complete report about these two files, and
+        # census/assessment.R's reproduction requirements: every array compared, no changed
+        # cell, identical data, every verified metadata field equal, no structural difference.
+        # The candidate's differences from its baseline are reviewed separately (above).
         if: inputs.reference_release_tag != ''
         run: |
           set -euo pipefail
           source scripts/ci/manager_build.sh
+          rm -f _ci_outputs/reference_report.json _ci_outputs/reference_check.json
           fetch_input "$REFERENCE_TAG" _ci_inputs/reference "$MANAGER_FILE"
+          # The digest the reference was verified against (its listed SHA-256 for a
+          # historical input, GitHub's published one otherwise).
+          reference_sha=$(awk -F'\t' -v t="$REFERENCE_TAG" -v a="$MANAGER_FILE" \
+            '$1 == t && $2 == a {d = $5} END {print d}' _ci_outputs/input_sources.tsv)
+          candidate_sha=$(cut -d' ' -f1 _ci_outputs/candidate_sha256.txt)
           set +e
-          Rscript data_processing/validation/validate_candidate.R \
-            "_ci_inputs/reference/$MANAGER_FILE" "_ci_outputs/$MANAGER_FILE" \
+          Rscript census/compare.R "_ci_inputs/reference/$MANAGER_FILE" "_ci_outputs/$MANAGER_FILE" \
             _ci_outputs/reference_report.json 2>&1 | tee _ci_outputs/reference_summary.txt
+          compared=${PIPESTATUS[0]}
+          Rscript validation/assess_reproduction.R _ci_outputs/reference_report.json "$compared" \
+            "$REFERENCE_TAG" "$reference_sha" "$candidate_sha" _ci_outputs/reference_check.json
+          assessed=$?
           set -e
-          jq '{n_checks, n_failed, data_identical: .reproduction.data_identical,
-               metadata_matches: .reproduction.metadata_matches,
-               arrays_with_differences: .value_delta.arrays_with_differences}' _ci_outputs/reference_report.json
-          jq -e '.n_failed == 0 and .reproduction.data_identical == true' _ci_outputs/reference_report.json > /dev/null \
-            || { echo "The candidate does not reproduce $REFERENCE_TAG"; exit 1; }
-          echo "Reproduces \`$REFERENCE_TAG\`: same data, every structural check passed." | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ -s _ci_outputs/reference_check.json ]] || { echo "The reproduction assessment wrote no result"; exit 1; }
+          if [[ $assessed -ne 0 ]] || ! jq -e '.reproduced == true' _ci_outputs/reference_check.json > /dev/null; then
+            echo "The candidate does not reproduce $REFERENCE_TAG (comparison exit $compared, assessment exit $assessed)"
+            exit 1
+          fi
+          echo "Reproduces \`$REFERENCE_TAG\` (\`${reference_sha:0:12}\`): every requirement in \`reference_check.json\` holds." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check the manager's consumers
         if: hashFiles(format('data_processing/{0}/ci/consumers.sh', inputs.manager_dir)) != ''
@@ -459,6 +474,9 @@ jobs:
              --arg run_id "$GITHUB_RUN_ID" --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
              --arg runner "$RUNNER_NAME" --arg image "$ImageOS ${ImageVersion:-}" \
              --arg build_date "$BUILD_DATE" --arg reference "$REFERENCE_TAG" \
+             --argjson reference_check "$(if [[ -s _ci_outputs/reference_check.json ]]; then
+                 jq -c '{release: .reference.release, sha256: .reference.sha256, reproduced}' _ci_outputs/reference_check.json
+               else echo null; fi)" \
              --rawfile sources _ci_outputs/input_sources.tsv \
              --slurpfile status _ci_outputs/build_status.json '
             {schema_version: 1, file: $file, sha256: $sha, bytes: $bytes,
@@ -467,6 +485,7 @@ jobs:
                         runner: $runner, image: $image},
              build_date: $build_date, needs_review: $status[0].needs_review,
              baseline_release: $status[0].baseline_release, reference_release: $reference,
+             reference_check: $reference_check,
              inputs: ($sources | split("\n") | map(select(length > 0) | split("\t")) | .[1:]
                       | map({tag: .[0], asset: .[1], repository: .[2], kind: .[3],
                              expected_sha256: .[4], sha256: .[5], published_sha256: .[6]}))}
@@ -491,6 +510,7 @@ jobs:
             _ci_outputs/input_sources.tsv
             _ci_outputs/active_baseline_report.json
             _ci_outputs/reference_report.json
+            _ci_outputs/reference_check.json
             _ci_outputs/CANDIDATE.md
           if-no-files-found: error
           retention-days: 30
