@@ -44,8 +44,12 @@ lists each kind of release that is held:
   files as before. `--dry-run` works unchanged. A normal run stops with exit status 3
   just before its first release write, and nothing is created, moved or deleted. Their
   releases go to this repository, `CIPHER-Epi/jheem-data`, once their hold is lifted.
-- The build workflows build and check as before, but publish no release or artifact.
-  Their run summary and log leave out the data-quality detail.
+- The build workflows build and check as before, but publish no release, artifact or
+  package cache. The merge and the comparison, consumer and quality steps keep their
+  output in files on the runner (`scripts/ci/quiet_step.sh`); the run log and summary get
+  only statuses, counts and digests, and a failure summary shows no log lines
+  (`scripts/summarize_build_failure.sh`). The **Log safety check** workflow shows this on
+  GitHub's runner with fabricated output.
 - The promote workflows stop before changing any release.
 
 To lift a hold, delete its line in a reviewed commit and keep the file in place: if
