@@ -8,10 +8,16 @@
 # run, in a sandbox, against a held, a cleared, a missing, an empty, a directory and an
 # unreadable hold file, and without the helper: only the cleared policy may publish.
 # The one write left open is the syphilis spec commit (a structural spec, not a release).
+# One upload is not publication from this repository: in manager-build.yml, a private
+# caller may keep its candidate as its own artifact (retain_candidate). That step must be
+# gated on the private-retention check (id: private, scripts/ci/private_retention.sh,
+# which refuses unless GitHub reports the running repository private and not the source;
+# tests/import/test_input_sources.sh runs it against each case).
 # Run from the repository root: Rscript tests/import/test_workflow_hold.R
 library(yaml)
 
 gated <- function(step) grepl("steps.hold.outputs.held == 'false'", step[["if"]] %||% "", fixed = TRUE)
+retained <- function(step) grepl("steps.private.outputs.retain == 'true'", step[["if"]] %||% "", fixed = TRUE)
 `%||%` <- function(x, y) if (is.null(x)) y else x
 publishes <- function(step) {
   run <- step$run %||% ""
@@ -42,6 +48,10 @@ check.workflows <- function(dir) {
       step.names <- vapply(steps, function(s) s$name %||% "", "")
       hold.build <- which(vapply(steps, function(s) identical(s$id, "hold") &&
                                    grepl("publication_cleared.sh manager-builds", s$run %||% "", fixed = TRUE), NA))
+      private.check <- which(vapply(steps, function(s) identical(s$id, "private") &&
+                                      identical(s[["if"]], "inputs.retain_candidate") &&
+                                      identical(trimws(s$run %||% ""),
+                                                'bash scripts/ci/private_retention.sh "$REPO" "$SOURCE_REPOSITORY"'), NA))
       hold.promote <- which(vapply(steps, function(s)
         grepl("publication_cleared.sh manager-promotion", s$run %||% "", fixed = TRUE) &&
           grepl("exit 1", s$run %||% "", fixed = TRUE), NA))
@@ -55,6 +65,10 @@ check.workflows <- function(dir) {
         if (is.promote) {
           if (!length(hold.promote) || hold.promote[[1]] > i)
             fail(name, ": '", step.names[[i]], "' publishes without a promotion hold step before it")
+        } else if (retained(step) && !gated(step)) {
+          if (!identical(name, "manager-build.yml") || !length(private.check) || private.check[[1]] > i ||
+              !identical(workflow$jobs[[job.name]]$env$REPO, "${{ github.repository }}"))
+            fail(name, ": '", step.names[[i]], "' keeps an artifact without the private-retention check before it")
         } else if (!length(hold.build) || hold.build[[1]] > i || !gated(step)) {
           fail(name, ": '", step.names[[i]], "' publishes without the manager-builds hold")
         }
@@ -154,10 +168,11 @@ lenient <- paste('bash scripts/ci/publication_cleared.sh manager-builds || statu
                  'else echo "held=false" >> "$GITHUB_OUTPUT"; fi', sep = "\n")
 if (!length(check.hold.steps(list(lenient = lenient))))
   result$failures <- c(result$failures, "negative control: a caller that treats read errors as clearance was not caught")
-# Build: an artifact and a release (2); syphilis build: two artifacts and a release (3);
-# each promotion: one step that deletes and recreates the latest release (3).
-if (result$checked != 8L) result$failures <- c(result$failures,
-  sprintf("found %d publishing steps; expected 8", result$checked))
+# Build: an artifact, a release and the private caller's candidate (3); syphilis build:
+# two artifacts and a release (3); each promotion: one step that deletes and recreates
+# the latest release (3).
+if (result$checked != 9L) result$failures <- c(result$failures,
+  sprintf("found %d publishing steps; expected 9", result$checked))
 
 # Negative control: the same workflows with one gate removed must fail.
 control <- tempfile("workflows-"); dir.create(control)
@@ -170,12 +185,24 @@ text[gate] <- "        if: always()"
 writeLines(text, build)
 if (!length(check.workflows(control)$failures))
   result$failures <- c(result$failures, "negative control: an ungated artifact upload was not caught")
+# Negative control: the private caller's candidate upload without its check must fail.
+writeLines(readLines(file.path(".github/workflows", "manager-build.yml")), build)
+text <- readLines(build)
+gate <- grep("if: success() && steps.private.outputs.retain == 'true'", text, fixed = TRUE)
+stopifnot(length(gate) == 1L)
+text[gate] <- "        if: success() && steps.private.outputs.retain == 'true' || true"
+check <- grep("run: bash scripts/ci/private_retention.sh", text, fixed = TRUE)
+stopifnot(length(check) == 1L)
+text[check] <- '        run: echo "retain=true" >> "$GITHUB_OUTPUT"'
+writeLines(text, build)
+if (!length(check.workflows(control)$failures))
+  result$failures <- c(result$failures, "negative control: a candidate upload without the private-retention check was not caught")
 
 if (length(result$failures)) {
   cat(paste0("FAIL ", result$failures, "\n"), sep = "")
   quit(save = "no", status = 1L)
 }
 cat(sprintf(paste("Workflow publication hold checks passed (%d publishing steps in %d workflows; %d hold steps",
-                  "run against %d policies%s; both negative controls caught)\n"),
+                  "run against %d policies%s; all three negative controls caught)\n"),
             result$checked, result$files, length(hold.steps),
             length(policies) - !unreadable.testable, if (unreadable.testable) "" else ", unreadable skipped as root"))

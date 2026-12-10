@@ -62,7 +62,31 @@ structural spec (`syphilis_manager_spec.json`, structure only).
     `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`
   - census: `census-sections-latest` and the `census-manager-latest` baseline
 
-  None of these exist here yet, so a build stops at its first download.
+  None of these exist here yet, so a build with its default inputs stops before
+  installing anything (step *Resolve the inputs*). A build can instead name historical
+  inputs: dated releases in `tfojo1/jheem_analyses` listed in
+  [`.github/historical-inputs.tsv`](../.github/historical-inputs.tsv) with the SHA-256
+  each asset must have. Those are read from there and nowhere else; every other input,
+  and every `*-latest` alias, only from this repository. An input missing from its host
+  is an error. Each build records where every input came from in `input_sources.tsv`.
+  The list is tracked: if it is missing, empty or unreadable, no input is read at all
+  (its tags are never taken for new ones). So far it holds the November 5 census build's
+  sections, its November 4 baseline and the published November 5 census. The syphilis
+  and HIV inputs are not listed yet.
+- **Reproducing a release.** A build that names `reference_release_tag` must reproduce
+  that release completely: `census/compare.R` (the comparison the November 5
+  reproduction uses) must exit 0, and `validation/assess_reproduction.R` requires a
+  complete report about exactly the reference and the candidate, no structural
+  difference, every array compared, no changed cell, identical data and every verified
+  metadata field equal (`reference_check.json`). The candidate's differences from its
+  baseline (for the November 5 census, the known November 4 changes) are reviewed
+  separately and only mark the build as needing review.
+- **Private SHIELD check (census).** A private repository can call `manager-build.yml`
+  to build from this repository's code at an exact commit (`source_repository`,
+  `source_ref`) and keep the candidate as its own private artifact (`retain_candidate`)
+  for its application-side check. `scripts/ci/private_retention.sh` refuses unless
+  GitHub reports the calling repository private and not this one. This repository's own
+  builds keep and publish nothing while `manager-builds` is held.
 - **SHIELD check (census).** SHIELD is application source, so this repository records
   the check as pending. Each build here therefore needs review, and promoting one
   requires confirming that the application side has checked it.

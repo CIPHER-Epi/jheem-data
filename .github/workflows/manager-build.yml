@@ -14,6 +14,17 @@ name: Manager Build (shared)
 #                 (optional: without it, consumers are checked where their code lives)
 # along with the manager's quality_report.R and summarize_candidate.R. Shared shell
 # functions are in scripts/ci/manager_build.sh.
+#
+# Inputs are read from this repository (or data_repository), except historical inputs:
+# dated releases in tfojo1/jheem_analyses listed in .github/historical-inputs.tsv, read
+# from there and checked against the SHA-256 recorded in that list. An input missing from
+# its host is an error; neither host stands in for the other. reference_release_tag names
+# a release the candidate must reproduce (same data), for rebuilding an existing release.
+#
+# A private repository can call this workflow to build from this repository's code at an
+# exact revision (source_repository, source_ref) and keep the candidate as its own private
+# artifact for its application-side check (retain_candidate). This repository never keeps
+# or publishes a candidate while .github/publication-hold holds manager-builds.
 
 on:
   workflow_call:
@@ -46,6 +57,41 @@ on:
         required: false
         default: true
         type: boolean
+      reference_release_tag:
+        description: 'A release the candidate must reproduce (same data); empty for none'
+        required: false
+        default: ''
+        type: string
+      data_repository:
+        description: 'Repository to read non-historical input releases from; empty for the repository running the build'
+        required: false
+        default: ''
+        type: string
+      source_repository:
+        description: 'Repository whose code to build with; empty for the repository running the build'
+        required: false
+        default: ''
+        type: string
+      source_ref:
+        description: 'Full commit SHA of source_repository to build with (required when it is another repository)'
+        required: false
+        default: ''
+        type: string
+      retain_candidate:
+        description: 'Keep the candidate as an artifact; only allowed in a private repository other than source_repository'
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      candidate_sha256:
+        description: 'SHA-256 of the built manager file'
+        value: ${{ jobs.build.outputs.candidate_sha256 }}
+      candidate_artifact:
+        description: 'Name of the artifact holding the candidate (when retain_candidate)'
+        value: ${{ jobs.build.outputs.candidate_artifact }}
+      needs_review:
+        description: 'Whether the build needs review (build_status.json)'
+        value: ${{ jobs.build.outputs.needs_review }}
 
 jobs:
   build:
@@ -55,10 +101,18 @@ jobs:
     # commit of its own, so a build's differences can be traced to it.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      candidate_sha256: ${{ steps.record.outputs.sha256 }}
+      candidate_artifact: ${{ steps.record.outputs.artifact }}
+      needs_review: ${{ steps.record.outputs.needs_review }}
     env:
       CRAN_SNAPSHOT_DATE: '2026-10-27'
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      DATA_REPO: ${{ inputs.data_repository || github.repository }}
+      SOURCE_REPOSITORY: ${{ inputs.source_repository || github.repository }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      REFERENCE_TAG: ${{ inputs.reference_release_tag }}
       MANAGER_DIR: ${{ inputs.manager_dir }}
       SECTIONS_RELEASE: ${{ inputs.sections_release_tag }}
       BASELINE_TAG: ${{ inputs.baseline_release_tag }}
@@ -69,10 +123,18 @@ jobs:
     steps:
       - name: Checkout analyses
         uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.source_repository || github.repository }}
+          ref: ${{ inputs.source_ref || github.sha }}
 
       - name: Read the manager's build settings and check inputs
         run: |
           set -euo pipefail
+          # Code from another repository is built only at an exact commit.
+          if [[ "$SOURCE_REPOSITORY" != "$REPO" || -n "$SOURCE_REF" ]]; then
+            [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "source_ref must be a full commit SHA"; exit 1; }
+            [[ "$(git rev-parse HEAD)" == "$SOURCE_REF" ]] || { echo "Checked out $(git rev-parse HEAD), not $SOURCE_REF"; exit 1; }
+          fi
           [[ "$MANAGER_DIR" =~ ^[a-z.]+\.manager$ && -f "data_processing/$MANAGER_DIR/ci/config.sh" ]]
           source "data_processing/$MANAGER_DIR/ci/config.sh"
           for name in MANAGER_NAME MANAGER_FILE RELEASE_STEM BASELINE_PATTERN SECTIONS_STEM \
@@ -82,6 +144,8 @@ jobs:
           done
           [[ "$SECTIONS_RELEASE" =~ ^${SECTIONS_STEM}-[a-zA-Z0-9._-]+$ ]]
           [[ "$BASELINE_TAG" =~ ^${RELEASE_STEM}-[a-zA-Z0-9._-]+$ ]]
+          [[ -z "$REFERENCE_TAG" || "$REFERENCE_TAG" =~ ^${RELEASE_STEM}-v[0-9][0-9.]*$ ]] \
+            || { echo "reference_release_tag must be a dated $RELEASE_STEM release"; exit 1; }
           # One date for the candidate's labels and its release tag.
           echo "BUILD_DATE=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
 
@@ -98,6 +162,33 @@ jobs:
             echo "held=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Publication hold (manager-builds): no release or artifact is published from this build; see .github/publication-hold"
           fi
+
+      - name: Check that the candidate may be kept privately
+        # Only when the caller asks (retain_candidate), and only in a private repository
+        # other than the one the code comes from: the candidate then becomes that
+        # repository's own artifact for its private check. Otherwise the build stops here.
+        id: private
+        if: inputs.retain_candidate
+        run: bash scripts/ci/private_retention.sh "$REPO" "$SOURCE_REPOSITORY"
+
+      - name: Resolve the inputs
+        # Before anything is installed: every input must exist on its host (historical
+        # inputs on the repository .github/historical-inputs.tsv names; others on DATA_REPO).
+        run: |
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
+          check_historical_inputs
+          echo "Data repository (non-historical inputs): $DATA_REPO"
+          for tag in "$SECTIONS_RELEASE" "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"}; do
+            resolve_input "$tag"
+          done
+          for pair in "$SECTIONS_RELEASE:Snapshot" "$BASELINE_TAG:Promoted from"; do
+            tag=${pair%%:*}
+            [[ "$tag" == *latest* ]] || continue
+            dated=$(dated_release "$tag" "${pair#*:}")
+            [[ -n "$dated" ]] || { echo "Alias $tag on $DATA_REPO names no dated release"; exit 1; }
+            resolve_input "$dated"
+          done
 
       - name: Checkout jheem2
         uses: actions/checkout@v4
@@ -167,7 +258,7 @@ jobs:
           set -euo pipefail
           source scripts/ci/manager_build.sh
           mkdir -p _ci_inputs/sections _ci_outputs
-          gh release download "$SECTIONS_RELEASE" --repo "$REPO" --dir _ci_inputs/sections
+          fetch_input "$SECTIONS_RELEASE" _ci_inputs/sections
           # The manifest must name exactly the manager's section files, each with a digest.
           # Uploads from Windows write it with CRLF line endings, so check a copy without them.
           manifest=_ci_inputs/sections/SHA256SUMS.txt
@@ -184,8 +275,7 @@ jobs:
           SNAPSHOT=$(dated_release "$SECTIONS_RELEASE" Snapshot)
           [[ "$SNAPSHOT" =~ ^${SECTIONS_STEM}-[a-zA-Z0-9._-]+$ && "$SNAPSHOT" != *latest* ]]
           if [[ "$SNAPSHOT" != "$SECTIONS_RELEASE" ]]; then
-            mkdir -p _ci_inputs/snapshot
-            gh release download "$SNAPSHOT" --repo "$REPO" --pattern SHA256SUMS.txt --dir _ci_inputs/snapshot
+            fetch_input "$SNAPSHOT" _ci_inputs/snapshot SHA256SUMS.txt
             cmp "$manifest" _ci_inputs/snapshot/SHA256SUMS.txt
           fi
           echo "SECTIONS_SNAPSHOT=$SNAPSHOT" >> "$GITHUB_ENV"
@@ -202,6 +292,10 @@ jobs:
 
           {
             echo "analyses_commit=$(git rev-parse HEAD)"
+            echo "source_repository=$SOURCE_REPOSITORY"
+            echo "built_in_repository=$REPO"
+            echo "data_repository=$DATA_REPO"
+            echo "historical_inputs_sha256=$(sha256sum .github/historical-inputs.tsv | cut -d' ' -f1)"
             echo "jheem2_ref=$JHEEM2_REF"
             echo "jheem2_commit=$(git -C _jheem2 rev-parse HEAD)"
             echo "locations_commit=$(git -C _locations rev-parse HEAD)"
@@ -225,12 +319,18 @@ jobs:
           df -h . > _ci_outputs/disk_before.txt
 
       - name: Add swap for the merge
-        # The runner has about 16 GiB of RAM. The swap lets the merge go past that (see the next step).
+        # The swap lets the merge go past the runner's RAM (see the next step): 16 GiB, or
+        # less on a runner whose disk can't hold that and the build (GitHub's standard
+        # runner for private repositories: 8 GB of RAM, 14 GB of disk).
         run: |
           set -euo pipefail
           sudo swapoff -a || true
-          sudo rm -f /mnt/swapfile
-          sudo fallocate -l 16G /mnt/swapfile
+          sudo rm -f /mnt/swapfile /swapfile
+          free_gib=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          swap_gib=$(( free_gib - 4 < 16 ? free_gib - 4 : 16 ))
+          (( swap_gib >= 6 )) || { echo "Only ${free_gib} GiB free for swap on /mnt"; df -h; exit 1; }
+          echo "Swap: ${swap_gib} GiB (${free_gib} GiB free on /mnt's filesystem)" | tee _ci_outputs/swap.txt
+          sudo fallocate -l "${swap_gib}G" /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile >/dev/null
           sudo swapon /mnt/swapfile
@@ -297,6 +397,41 @@ jobs:
           jq -e '.n_checks' _ci_outputs/active_baseline_report.json > /dev/null
           [[ $status -eq 0 || $status -eq 1 ]]
 
+      - name: Check that the candidate reproduces the reference
+        # A rebuild of an existing release must reproduce it completely (its file's bytes
+        # differ from build to build). census/compare.R compares the two managers, as the
+        # November 5 reproduction does; validation/assess_reproduction.R then requires that
+        # comparison to have exited 0 with a complete report about these two files, and
+        # census/assessment.R's reproduction requirements: every array compared, no changed
+        # cell, identical data, every verified metadata field equal, no structural difference.
+        # The candidate's differences from its baseline are reviewed separately (above).
+        if: inputs.reference_release_tag != ''
+        run: |
+          set -euo pipefail
+          source scripts/ci/manager_build.sh
+          rm -f _ci_outputs/reference_report.json _ci_outputs/reference_check.json
+          fetch_input "$REFERENCE_TAG" _ci_inputs/reference "$MANAGER_FILE"
+          # The digest the reference was verified against (its listed SHA-256 for a
+          # historical input, GitHub's published one otherwise).
+          reference_sha=$(awk -F'\t' -v t="$REFERENCE_TAG" -v a="$MANAGER_FILE" \
+            '$1 == t && $2 == a {d = $5} END {print d}' _ci_outputs/input_sources.tsv)
+          candidate_sha=$(cut -d' ' -f1 _ci_outputs/candidate_sha256.txt)
+          set +e
+          Rscript census/compare.R "_ci_inputs/reference/$MANAGER_FILE" "_ci_outputs/$MANAGER_FILE" \
+            _ci_outputs/reference_report.json 2>&1 | tee _ci_outputs/reference_summary.txt
+          compared=${PIPESTATUS[0]}
+          Rscript validation/assess_reproduction.R _ci_outputs/reference_report.json "$compared" \
+            "$REFERENCE_TAG" "$reference_sha" "$candidate_sha" _ci_outputs/reference_check.json
+          assessed=$?
+          set -e
+          [[ -s _ci_outputs/reference_check.json ]] || { echo "The reproduction assessment wrote no result"; exit 1; }
+          if [[ $assessed -ne 0 ]] || ! jq -e '.reproduced == true' _ci_outputs/reference_check.json > /dev/null; then
+            echo "The candidate does not reproduce $REFERENCE_TAG (comparison exit $compared, assessment exit $assessed)"
+            exit 1
+          fi
+          echo "Reproduces \`$REFERENCE_TAG\` (\`${reference_sha:0:12}\`): every requirement in \`reference_check.json\` holds." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Check the manager's consumers
         if: hashFiles(format('data_processing/{0}/ci/consumers.sh', inputs.manager_dir)) != ''
         run: bash "data_processing/$MANAGER_DIR/ci/consumers.sh"
@@ -324,6 +459,62 @@ jobs:
             cat _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
           fi
           jq '{needs_review, structural_failures, baseline_release}' _ci_outputs/build_status.json
+
+      - name: Record the candidate
+        # What a private check verifies the received file against: its SHA-256, and the
+        # code, inputs and run that produced it.
+        id: record
+        run: |
+          set -euo pipefail
+          sha=$(cut -d' ' -f1 _ci_outputs/candidate_sha256.txt)
+          [[ "$sha" == "$(sha256sum "_ci_outputs/$MANAGER_FILE" | cut -d' ' -f1)" ]]
+          jq -n --arg sha "$sha" --argjson bytes "$(stat -c %s "_ci_outputs/$MANAGER_FILE")" \
+             --arg file "$MANAGER_FILE" --arg source_repository "$SOURCE_REPOSITORY" \
+             --arg source_commit "$(git rev-parse HEAD)" --arg built_in "$REPO" \
+             --arg run_id "$GITHUB_RUN_ID" --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+             --arg runner "$RUNNER_NAME" --arg image "$ImageOS ${ImageVersion:-}" \
+             --arg build_date "$BUILD_DATE" --arg reference "$REFERENCE_TAG" \
+             --argjson reference_check "$(if [[ -s _ci_outputs/reference_check.json ]]; then
+                 jq -c '{release: .reference.release, sha256: .reference.sha256, reproduced}' _ci_outputs/reference_check.json
+               else echo null; fi)" \
+             --rawfile sources _ci_outputs/input_sources.tsv \
+             --slurpfile status _ci_outputs/build_status.json '
+            {schema_version: 1, file: $file, sha256: $sha, bytes: $bytes,
+             built_from: {repository: $source_repository, commit: $source_commit},
+             built_in: {repository: $built_in, run_id: $run_id, run_attempt: $run_attempt,
+                        runner: $runner, image: $image},
+             build_date: $build_date, needs_review: $status[0].needs_review,
+             baseline_release: $status[0].baseline_release, reference_release: $reference,
+             reference_check: $reference_check,
+             inputs: ($sources | split("\n") | map(select(length > 0) | split("\t")) | .[1:]
+                      | map({tag: .[0], asset: .[1], repository: .[2], kind: .[3],
+                             expected_sha256: .[4], sha256: .[5], published_sha256: .[6]}))}
+          ' > _ci_outputs/candidate.json
+          jq '{file, sha256, bytes, built_from, built_in, needs_review}' _ci_outputs/candidate.json
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "needs_review=$(jq -r .needs_review _ci_outputs/candidate.json)" >> "$GITHUB_OUTPUT"
+          echo "artifact=$RELEASE_STEM-candidate" >> "$GITHUB_OUTPUT"
+          echo "Candidate SHA-256: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the candidate for the private check
+        # Only after the check above found this a private repository other than the source.
+        if: success() && steps.private.outputs.retain == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.record.outputs.artifact }}
+          path: |
+            _ci_outputs/${{ env.MANAGER_FILE }}
+            _ci_outputs/candidate.json
+            _ci_outputs/build_status.json
+            _ci_outputs/input_identity.txt
+            _ci_outputs/input_sources.tsv
+            _ci_outputs/active_baseline_report.json
+            _ci_outputs/reference_report.json
+            _ci_outputs/reference_check.json
+            _ci_outputs/CANDIDATE.md
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
       - name: Summarize the failure
         # The error that stopped the build, on the run's summary page.

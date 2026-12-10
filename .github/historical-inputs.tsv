@@ -1,0 +1,18 @@
+# Historical build inputs: dated releases published in tfojo1/jheem_analyses before this
+# repository existed, read from there by scripts/ci/manager_build.sh (fetch_input).
+# Columns (tab-separated): tag, asset, repository, sha256 expected for the asset's bytes.
+# A tag listed here is read only from its repository, and only the assets listed; each
+# downloaded asset must have this SHA-256 (the releases are mutable, so the digest
+# recorded when the tag was listed is what counts). A tag not listed here, and every
+# *-latest alias, is read only from the build's data repository. List dated tags only.
+# Digests: steering's December 9 intake records (alias and asset maps, compared with the
+# dated releases) and census/reference/2026-11-05.tsv.
+#
+# The November 5 census build: its sections, its baseline, and the published result.
+census-sections-v2026.11.05	census.manager_section1.rdata	tfojo1/jheem_analyses	f923cbfb07885eb913695d0412e26ce444f903c429c545d8dd7960b945072c42
+census-sections-v2026.11.05	census.manager_section2.rdata	tfojo1/jheem_analyses	9846d1448981e01a6830d7bffa6d1249b03f1b010afda99ac76750e482da6928
+census-sections-v2026.11.05	census.manager_section3.rdata	tfojo1/jheem_analyses	4c853361a75cda1eb03daa2a4b5f3ba796cc61448290ea36247ad912fc370389
+census-sections-v2026.11.05	SHA256SUMS.txt	tfojo1/jheem_analyses	946fc4f06ee22c1c49fbce5df2fe44fa8f99abba66d13d928acc4d48d903b401
+census-sections-v2026.11.05	provenance.json	tfojo1/jheem_analyses	96ae3eb90cd4487b971238bc759c34c95600987d7d7b9130b62d5db468afc1ab
+census-manager-v2026.11.04	census.manager.rdata	tfojo1/jheem_analyses	102d8cdedec835b5b16e56bb62df59aeca7c5de2e73ba4d6413f316744ebdabd
+census-manager-v2026.11.05	census.manager.rdata	tfojo1/jheem_analyses	e96e21d882bdb4da6476ab04e9313aa23a0b6d669e8989e54d952b5a01961762
