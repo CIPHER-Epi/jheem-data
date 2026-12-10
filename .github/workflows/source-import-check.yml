@@ -113,3 +113,15 @@ jobs:
 
       - name: The build's reference reproduction step (stub gh and comparison)
         run: Rscript tests/import/test_reference_step.R
+
+      - name: The HIV build's own inputs (stub gh)
+        run: bash tests/import/test_hiv_inputs.sh
+
+      - name: Data-bearing output stays in runner-local files (fabricated output)
+        run: bash tests/import/test_log_safety.sh
+
+      - name: The build's data-bearing steps and the HIV defaults (workflow)
+        run: Rscript tests/import/test_workflow_logging.R
+
+      - name: What a build may publish and show (publication plan)
+        run: bash tests/import/test_publication_plan.sh

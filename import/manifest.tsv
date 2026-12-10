@@ -17,6 +17,9 @@ edited	.github/create-releases.sh	Publication hold before the release is created
 edited	scripts/section_provenance.R	Provenance names this checkout and counts commits against origin/main
 edited	.github/workflows/manager-build.yml	Optional inputs.sh/consumers.sh (SHIELD check pending), no checkout-name requirement, publish from main, publication hold on release, artifact and data-quality summary; inputs resolved per host first (historical inputs from their original repository), an optional reference the candidate must reproduce completely (census/compare.R, judged by validation/assess_reproduction.R), a recorded candidate, swap sized to the runner's disk, and a private caller's build at an exact revision with its candidate kept as its own artifact
 edited	.github/workflows/build-census-manager.yml	Passes reference_release_tag (a release the build must reproduce) to the shared build
+edited	.github/workflows/build-hiv-surveillance-manager.yml	Dated baseline, consumer syphilis and reference inputs for rebuilding a release; routine defaults unchanged
+edited	data_processing/hiv.surveillance.manager/ci/inputs.sh	The consumer check's syphilis manager from SYPHILIS_CONSUMER_RELEASE (syphilis-manager-latest by default)
+edited	scripts/summarize_build_failure.sh	Held or a reference rebuild: the failing log and a fixed kind of error, no log text; --detail keeps the routine summary
 edited	scripts/ci/manager_build.sh	Inputs read from DATA_REPO, or from their original repository if .github/historical-inputs.tsv lists them (checked against its SHA-256); an input missing from its host is an error, and no input is read if the list is missing, empty or unreadable; each read recorded
 edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release and artifacts, and on the data-quality detail in the log and failure summary
 edited	.github/workflows/promote-census-manager.yml	Publication hold; review confirmation covers the application-side SHIELD check
@@ -36,6 +39,10 @@ added	scripts/ci/publication_cleared.sh	Publication hold for workflows and shell
 added	.github/workflows/source-import-check.yml	Checks this import on pull requests
 added	.github/historical-inputs.tsv	Dated releases in tfojo1/jheem_analyses the builds may read, with their expected SHA-256
 added	scripts/ci/private_retention.sh	Lets only a private caller of the shared build keep its candidate
+added	scripts/ci/quiet_step.sh	Runs a data-bearing build command with its output in a runner-local file only
+added	scripts/ci/compact_summary.sh	The run summary of a held or reference build: fixed labels, counts, results and digests
+added	scripts/ci/publication_plan.sh	What a build may publish and show (evidence, package cache, release, summary detail)
+added	.github/workflows/log-safety-check.yml	Checks on GitHub's runner, with fabricated output, that data-bearing output stays off public logs, annotations, summaries and artifacts
 added	validation/assess_reproduction.R	Whether a build reproduces its reference release (census/assessment.R's requirements plus a completed, complete comparison of exactly these files)
 added	tests/test_assess_reproduction.R	Reproduction assessment cases (synthetic)
 kept	.github/workflows/census-build.yml	Already in this repository (November census reproduction)
@@ -64,3 +71,11 @@ added	tests/import/test_publication_hold.sh	Upload scripts under the publication
 added	tests/import/test_workflow_hold.R	Workflow steps under the publication hold
 added	tests/import/test_input_sources.sh	Input hosts and private retention, with a stub gh
 added	tests/import/test_reference_step.R	The build's reference step as the workflow runs it, with a stub gh and comparison
+added	tests/import/test_hiv_inputs.sh	The HIV build's inputs: routine aliases from this repository, dated rebuild inputs from their original host, with a stub gh
+added	tests/import/test_log_safety.sh	Data-bearing output stays in runner-local files, with fabricated output
+added	tests/import/test_workflow_logging.R	The build's data-bearing steps run quietly; the HIV defaults
+added	tests/import/fixtures/canaries.txt	Made-up values that must not reach public output
+added	tests/import/fixtures/canary_merge.R	Fabricated merge output (made-up totals and reconciliation rows)
+added	tests/import/fixtures/canary_compare.R	Fabricated comparison output
+added	tests/import/test_publication_plan.sh	The publication plan for every combination of hold, reference rebuild and private caller
+added	tests/import/fixtures/canary_reports.R	Fabricated review reports with made-up data labels

@@ -138,9 +138,25 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
 
    The inputs work like the syphilis build: sections (default `hiv-sections-latest`),
    raw data (`data-raw-latest`), the census (`census-manager-latest`, the promoted
-   census), and the jheem2 ref (`dev`). Change any of them to build from a specific
-   release or branch. Whatever you choose, the release notes record the exact
-   version and SHA-256 of every input.
+   census), the manager to compare against (`hiv-surveillance-manager-latest`), the
+   syphilis manager for the consumer check (`syphilis-manager-latest`), and the jheem2
+   ref (`dev`). Change any of them to build from a specific release or branch. Whatever
+   you choose, the release notes record the exact version and SHA-256 of every input.
+
+   To rebuild an existing release, give each of its recorded inputs by its dated tag and
+   the release as `reference_release_tag`: the build must then reproduce it exactly, and
+   publishes nothing: no release, no evidence artifact and no package cache, even once
+   publishing is cleared. Dated tags from `tfojo1/jheem_analyses` are read from there only
+   if `.github/historical-inputs.tsv` lists them (the December 2 build's inputs are listed).
+
+   The merge and the checks can print data values, so their output stays in files on the
+   runner, which is discarded after the run. The run log shows only each step's status and
+   counts. While builds are held, and for every rebuild of a release, the run summary is a
+   compact table of counts, results and digests, and a failure summary names the failing
+   log and a kind of error (a missing package, file, function or object; memory; an
+   argument; another error) without quoting the log. The review detail (`CANDIDATE.md`)
+   stays with the candidate. A routine build once publishing is cleared shows the full
+   review summary and the detailed failure summary, and uploads its evidence, as before.
 
    A successful build publishes a release like `hiv-surveillance-manager-v2026.09.25`.
    Its notes compare the new manager with the current `latest`:

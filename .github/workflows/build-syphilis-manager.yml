@@ -304,10 +304,11 @@ jobs:
         env:
           HELD: ${{ steps.hold.outputs.held }}
         run: |
-          report=_ci_outputs/validation_report.txt
-          # Publication hold: summarize the structural checks, not the data-quality detail.
-          [[ "$HELD" != false ]] && report=_ci_outputs/validation_structural.txt
-          bash scripts/summarize_build_failure.sh _ci_outputs/build_log.txt \
+          report=_ci_outputs/validation_report.txt detail=(--detail)
+          # Publication hold: a fixed category, from the structural checks' log, not the
+          # data-quality detail; the detailed summary once cleared, as before.
+          [[ "$HELD" != false ]] && { report=_ci_outputs/validation_structural.txt; detail=(); }
+          bash scripts/summarize_build_failure.sh "${detail[@]}" _ci_outputs/build_log.txt \
             "$report" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build artifacts

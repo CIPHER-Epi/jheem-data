@@ -21,6 +21,17 @@ name: Manager Build (shared)
 # its host is an error; neither host stands in for the other. reference_release_tag names
 # a release the candidate must reproduce (same data), for rebuilding an existing release.
 #
+# Logs: the merge, the comparisons and the consumer and quality checks can print data
+# values, so each runs through scripts/ci/quiet_step.sh with its output in a file under
+# _ci_outputs on the runner, which is discarded after the run. The job log gets only fixed
+# labels, counts, yes/no results and verified digests. What a build may publish and show is
+# decided once (scripts/ci/publication_plan.sh): while .github/publication-hold holds
+# manager-builds, or for a reference rebuild, the run summary is compact
+# (scripts/ci/compact_summary.sh), a failure summary gives a fixed category, and nothing is
+# uploaded, cached or released (a reference rebuild in a private caller keeps its candidate
+# and may cache packages there). A routine build once cleared shows CANDIDATE.md and the
+# detailed failure summary, and uploads its evidence, as before.
+#
 # A private repository can call this workflow to build from this repository's code at an
 # exact revision (source_repository, source_ref) and keep the candidate as its own private
 # artifact for its application-side check (retain_candidate). This repository never keeps
@@ -49,6 +60,11 @@ on:
         type: string
       census_release_tag:
         description: 'For managers whose inputs.sh uses the census manager'
+        required: false
+        default: ''
+        type: string
+      syphilis_release_tag:
+        description: 'For managers whose inputs.sh uses the syphilis manager (empty: its own default)'
         required: false
         default: ''
         type: string
@@ -119,6 +135,7 @@ jobs:
       JHEEM2_REF: ${{ inputs.jheem2_ref }}
       RAW_RELEASE: ${{ inputs.raw_data_release_tag }}
       CENSUS_RELEASE: ${{ inputs.census_release_tag }}
+      SYPHILIS_CONSUMER_RELEASE: ${{ inputs.syphilis_release_tag }}
 
     steps:
       - name: Checkout analyses
@@ -171,6 +188,17 @@ jobs:
         if: inputs.retain_candidate
         run: bash scripts/ci/private_retention.sh "$REPO" "$SOURCE_REPOSITORY"
 
+      - name: Decide what this build may publish
+        # Read by the cache, summary, upload and release steps below.
+        id: plan
+        env:
+          HELD: ${{ steps.hold.outputs.held }}
+          REFERENCE: ${{ inputs.reference_release_tag }}
+          RETAIN: ${{ steps.private.outputs.retain }}
+          PUBLISH: ${{ inputs.publish }}
+          GIT_REF: ${{ github.ref }}
+        run: bash scripts/ci/publication_plan.sh
+
       - name: Resolve the inputs
         # Before anything is installed: every input must exist on its host (historical
         # inputs on the repository .github/historical-inputs.tsv names; others on DATA_REPO).
@@ -179,10 +207,14 @@ jobs:
           source scripts/ci/manager_build.sh
           check_historical_inputs
           echo "Data repository (non-historical inputs): $DATA_REPO"
-          for tag in "$SECTIONS_RELEASE" "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"}; do
+          for tag in "$SECTIONS_RELEASE" "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"} \
+                     ${RAW_RELEASE:+"$RAW_RELEASE"} ${CENSUS_RELEASE:+"$CENSUS_RELEASE"} \
+                     ${SYPHILIS_CONSUMER_RELEASE:+"$SYPHILIS_CONSUMER_RELEASE"}; do
             resolve_input "$tag"
           done
-          for pair in "$SECTIONS_RELEASE:Snapshot" "$BASELINE_TAG:Promoted from"; do
+          for pair in "$SECTIONS_RELEASE:Snapshot" "$BASELINE_TAG:Promoted from" \
+                      ${RAW_RELEASE:+"$RAW_RELEASE:Points to"} ${CENSUS_RELEASE:+"$CENSUS_RELEASE:Promoted from"} \
+                      ${SYPHILIS_CONSUMER_RELEASE:+"$SYPHILIS_CONSUMER_RELEASE:Promoted from"}; do
             tag=${pair%%:*}
             [[ "$tag" == *latest* ]] || continue
             dated=$(dated_release "$tag" "${pair#*:}")
@@ -219,7 +251,10 @@ jobs:
           use-public-rspm: true
 
       - name: Restore R packages
-        uses: actions/cache@v4
+        # Restore only. The cache is saved after the install, and only when manager-builds
+        # is not held: while held, a build leaves no cache behind.
+        id: packages
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.R_LIBS_USER }}
           key: r-packages-ubuntu-24.04-r4.4.2-cran${{ env.CRAN_SNAPSHOT_DATE }}-${{ hashFiles(format('data_processing/{0}/ci/config.sh', inputs.manager_dir)) }}
@@ -247,6 +282,15 @@ jobs:
             missing <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
             if (length(missing)) stop("Missing packages: ", paste(missing, collapse = ", "))
           '
+
+      - name: Save R packages
+        # Packages only (no data), and only when manager-builds is not held, for a routine
+        # build or a private caller's (scripts/ci/publication_plan.sh).
+        if: steps.packages.outputs.cache-hit != 'true' && steps.hold.outputs.held == 'false' && steps.plan.outputs.package_cache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: ${{ steps.packages.outputs.cache-primary-key }}
 
       - name: Verify merge path contract and comparison tools
         run: |
@@ -354,11 +398,12 @@ jobs:
             done ) &
           sampler=$!
           set +e
-          sudo -E systemd-run --scope --quiet -p "MemoryMax=${cap_mib}M" -p MemorySwapMax=infinity \
+          # The merge prints data values: its output stays in build_log.txt on the runner.
+          bash scripts/ci/quiet_step.sh _ci_outputs/build_log.txt \
+            sudo -E systemd-run --scope --quiet -p "MemoryMax=${cap_mib}M" -p MemorySwapMax=infinity \
             sudo -E -u "$(id -un)" env "PATH=$PATH" bash -c \
-              '/usr/bin/time -v -o _ci_outputs/resource_metrics.txt bash "data_processing/$MANAGER_DIR/ci/merge.sh"' \
-            2>&1 | tee _ci_outputs/build_log.txt
-          rc=${PIPESTATUS[0]}
+              '/usr/bin/time -v -o _ci_outputs/resource_metrics.txt bash "data_processing/$MANAGER_DIR/ci/merge.sh"'
+          rc=$?
           set -e
           kill "$sampler" 2>/dev/null || true
           echo "$cap_mib" > _ci_outputs/merge_memory_cap_mib.txt
@@ -386,15 +431,17 @@ jobs:
           # comparison's own exit status is collected explicitly.)
           rm -f _ci_outputs/active_baseline_report.json
           set +e
-          Rscript data_processing/validation/validate_candidate.R \
+          bash scripts/ci/quiet_step.sh _ci_outputs/active_baseline_summary.txt \
+            Rscript data_processing/validation/validate_candidate.R \
             "_ci_inputs/baseline/$MANAGER_FILE" \
             "_ci_outputs/$MANAGER_FILE" \
-            _ci_outputs/active_baseline_report.json \
-            2>&1 | tee _ci_outputs/active_baseline_summary.txt
-          status=${PIPESTATUS[0]}
+            _ci_outputs/active_baseline_report.json
+          status=$?
           set -e
           echo "Comparison exit status: $status (1 means structural removals, flagged for review)"
           jq -e '.n_checks' _ci_outputs/active_baseline_report.json > /dev/null
+          jq -r '"Structural checks: \(.n_checks), failed: \(.n_failed), warnings: \(.warnings | length), notices: \(.notices | length); arrays compared: \(.value_delta.arrays_compared), with differences: \(.value_delta.arrays_with_differences), changed cells: \(.value_delta.changed_overlap_cells)"' \
+            _ci_outputs/active_baseline_report.json
           [[ $status -eq 0 || $status -eq 1 ]]
 
       - name: Check that the candidate reproduces the reference
@@ -417,14 +464,25 @@ jobs:
             '$1 == t && $2 == a {d = $5} END {print d}' _ci_outputs/input_sources.tsv)
           candidate_sha=$(cut -d' ' -f1 _ci_outputs/candidate_sha256.txt)
           set +e
-          Rscript census/compare.R "_ci_inputs/reference/$MANAGER_FILE" "_ci_outputs/$MANAGER_FILE" \
-            _ci_outputs/reference_report.json 2>&1 | tee _ci_outputs/reference_summary.txt
-          compared=${PIPESTATUS[0]}
-          Rscript validation/assess_reproduction.R _ci_outputs/reference_report.json "$compared" \
+          bash scripts/ci/quiet_step.sh _ci_outputs/reference_summary.txt \
+            Rscript census/compare.R "_ci_inputs/reference/$MANAGER_FILE" "_ci_outputs/$MANAGER_FILE" \
+            _ci_outputs/reference_report.json
+          compared=$?
+          bash scripts/ci/quiet_step.sh _ci_outputs/reference_assessment.txt \
+            Rscript validation/assess_reproduction.R _ci_outputs/reference_report.json "$compared" \
             "$REFERENCE_TAG" "$reference_sha" "$candidate_sha" _ci_outputs/reference_check.json
           assessed=$?
           set -e
           [[ -s _ci_outputs/reference_check.json ]] || { echo "The reproduction assessment wrote no result"; exit 1; }
+          # Fixed labels only: each known requirement's name and result, and the comparison's counts.
+          jq -r '["Comparison completed", "Report complete", "Report is for these files", "No structural difference",
+                  "Every array compared", "No changed cells", "Stored data identical", "Verified metadata equivalent",
+                  "Managers equivalent"] as $known
+                 | .requirements | to_entries[]
+                 | "\(if .value.ok == true then "ok  " else "FAIL" end) \(if (.value.requirement | IN($known[])) then .value.requirement else "requirement \(.key + 1)" end)"' \
+            _ci_outputs/reference_check.json
+          jq -r '"Arrays compared: \(.value_delta.arrays_compared | numbers), with differences: \(.value_delta.arrays_with_differences | numbers), changed cells: \(.value_delta.changed_overlap_cells | numbers) of \(.value_delta.cells_compared | numbers); data identical: \(.reproduction.data_identical | booleans)"' \
+            _ci_outputs/reference_report.json || true
           if [[ $assessed -ne 0 ]] || ! jq -e '.reproduced == true' _ci_outputs/reference_check.json > /dev/null; then
             echo "The candidate does not reproduce $REFERENCE_TAG (comparison exit $compared, assessment exit $assessed)"
             exit 1
@@ -434,31 +492,49 @@ jobs:
 
       - name: Check the manager's consumers
         if: hashFiles(format('data_processing/{0}/ci/consumers.sh', inputs.manager_dir)) != ''
-        run: bash "data_processing/$MANAGER_DIR/ci/consumers.sh"
+        run: |
+          set -euo pipefail
+          set +e
+          bash scripts/ci/quiet_step.sh _ci_outputs/consumer_step_log.txt \
+            bash "data_processing/$MANAGER_DIR/ci/consumers.sh"
+          status=$?
+          set -e
+          # Counts only; the checks' names and details are in CANDIDATE.md and the reports.
+          shopt -s nullglob
+          for report in _ci_outputs/consumer*_report.json; do
+            jq -r --arg r "$(basename "$report")" '(.checks | if type == "object" then [.[]] else . end) as $c
+              | "\($r): all passed: \(.passed == true); \($c | map(select(.passed == true)) | length) of \($c | length) checks passed"' \
+              "$report" || true
+          done
+          exit $status
 
       - name: Data quality report
         # Informational; never fails the build.
         continue-on-error: true
         run: |
-          set -o pipefail
-          Rscript "data_processing/$MANAGER_DIR/quality_report.R" \
+          bash scripts/ci/quiet_step.sh _ci_outputs/quality_summary.txt \
+            Rscript "data_processing/$MANAGER_DIR/quality_report.R" \
             "_ci_outputs/$MANAGER_FILE" \
-            _ci_outputs/quality_report.txt 2>&1 | tee _ci_outputs/quality_summary.txt
+            _ci_outputs/quality_report.txt
 
       - name: Summarize candidate for review
         env:
-          HELD: ${{ steps.hold.outputs.held }}
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
           set -euo pipefail
-          Rscript "data_processing/$MANAGER_DIR/summarize_candidate.R" _ci_outputs "$BASELINE_RELEASE"
-          if [[ "$HELD" != false ]]; then
-            # Publication hold: the data-quality detail stays on the runner.
-            sed '/^## Data quality$/,/^## Scope$/{/^## Scope$/!d;}' _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
-            printf '\n> **Publication hold** (`manager-builds`): the data-quality report, build artifacts and release are not published from this repository yet; see `.github/publication-hold`.\n' >> "$GITHUB_STEP_SUMMARY"
-          else
+          bash scripts/ci/quiet_step.sh _ci_outputs/summary_step_log.txt \
+            Rscript "data_processing/$MANAGER_DIR/summarize_candidate.R" _ci_outputs "$BASELINE_RELEASE"
+          if [[ "$DETAIL" == full ]]; then
+            # A routine build once publishing is cleared: the full review summary, as before.
             cat _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Held, or a reference rebuild: fixed labels, counts, results and digests only.
+            # CANDIDATE.md stays with the candidate.
+            bash scripts/ci/compact_summary.sh _ci_outputs "$MANAGER_NAME" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n> Compact summary: this build is held (`.github/publication-hold`) or rebuilds a reference release, so its review detail is not shown here.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq '{needs_review, structural_failures, baseline_release}' _ci_outputs/build_status.json
+          jq '{needs_review, structural_failures, additions, arrays_with_value_differences, data_identical_to_baseline}' \
+            _ci_outputs/build_status.json
 
       - name: Record the candidate
         # What a private check verifies the received file against: its SHA-256, and the
@@ -517,17 +593,28 @@ jobs:
           compression-level: 0
 
       - name: Summarize the failure
-        # The error that stopped the build, on the run's summary page.
+        # The step and error that stopped the build, on the run's summary page: a fixed
+        # category when held or a reference rebuild, the detail for a routine build once
+        # cleared (its logs are then in its artifact).
         if: failure()
+        env:
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
           shopt -s nullglob
-          bash scripts/summarize_build_failure.sh _ci_outputs/build_log.txt \
-            _ci_outputs/active_baseline_summary.txt _ci_outputs/consumer*_summary.txt \
-            >> "$GITHUB_STEP_SUMMARY"
+          detail=(); [[ "$DETAIL" == full ]] && detail=(--detail)
+          # Only to the summary: echoed to the console, error lines would become annotations.
+          TIME_METRICS=_ci_outputs/resource_metrics.txt bash scripts/summarize_build_failure.sh "${detail[@]}" _ci_outputs/build_log.txt \
+            _ci_outputs/active_baseline_summary.txt _ci_outputs/reference_summary.txt \
+            _ci_outputs/reference_assessment.txt _ci_outputs/consumer_step_log.txt \
+            _ci_outputs/consumer*_summary.txt _ci_outputs/quality_summary.txt \
+            _ci_outputs/summary_step_log.txt >> "$GITHUB_STEP_SUMMARY"
+            echo "Build failed; the summary page names the step and the kind of error."
 
       - name: Upload candidate and evidence for review
-        # Not while 'manager-builds' is held (.github/publication-hold).
-        if: always() && steps.hold.outputs.held == 'false'
+        # Not while 'manager-builds' is held (.github/publication-hold), and never for a
+        # reference rebuild, which publishes nothing (scripts/ci/publication_plan.sh). A
+        # private caller keeps its candidate through the step above instead.
+        if: always() && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.RELEASE_STEM }}-build
@@ -538,8 +625,9 @@ jobs:
 
       - name: Create versioned release
         # Runs from other branches are checks only and never publish; nor does any run
-        # while 'manager-builds' is held (.github/publication-hold).
-        if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false'
+        # while 'manager-builds' is held (.github/publication-hold), nor a rebuild of an
+        # existing release (reference_release_tag), which is a check, not a new release.
+        if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
         run: |
           set -euo pipefail
           VERSION_TAG="$RELEASE_STEM-v$BUILD_DATE"

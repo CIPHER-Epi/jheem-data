@@ -3,6 +3,13 @@ name: Build HIV Surveillance Manager
 # Builds the HIV surveillance manager from a section release with the shared manager
 # build (manager-build.yml), compared against the promoted manager. The HIV-specific
 # steps are in data_processing/hiv.surveillance.manager/ci/.
+#
+# The defaults are the routine build. To rebuild an existing release, name each of its
+# recorded inputs by its dated tag (the baseline and the consumer check's syphilis
+# manager too) and the release as reference_release_tag: the build then must reproduce
+# it, and publishes nothing (no release, artifact or package cache; a compact summary).
+# Dated tags from tfojo1/jheem_analyses are read from there
+# only if .github/historical-inputs.tsv lists them.
 
 on:
   workflow_dispatch:
@@ -27,6 +34,21 @@ on:
         required: false
         default: 'dev'
         type: string
+      baseline_release_tag:
+        description: 'HIV manager release to compare against (the promoted manager by default)'
+        required: true
+        default: 'hiv-surveillance-manager-latest'
+        type: string
+      syphilis_release_tag:
+        description: 'Syphilis manager release for the consumer check (the promoted manager by default)'
+        required: true
+        default: 'syphilis-manager-latest'
+        type: string
+      reference_release_tag:
+        description: 'A dated HIV manager release this build must reproduce (same data), when rebuilding one; empty for none'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -42,7 +64,9 @@ jobs:
     with:
       manager_dir: hiv.surveillance.manager
       sections_release_tag: ${{ inputs.sections_release_tag || 'hiv-sections-latest' }}
-      baseline_release_tag: hiv-surveillance-manager-latest
+      baseline_release_tag: ${{ inputs.baseline_release_tag || 'hiv-surveillance-manager-latest' }}
       jheem2_ref: ${{ inputs.jheem2_ref || 'dev' }}
       raw_data_release_tag: ${{ inputs.raw_data_release_tag || 'data-raw-latest' }}
       census_release_tag: ${{ inputs.census_release_tag || 'census-manager-latest' }}
+      syphilis_release_tag: ${{ inputs.syphilis_release_tag || 'syphilis-manager-latest' }}
+      reference_release_tag: ${{ inputs.reference_release_tag }}
