@@ -122,3 +122,6 @@ jobs:
 
       - name: The build's data-bearing steps and the HIV defaults (workflow)
         run: Rscript tests/import/test_workflow_logging.R
+
+      - name: What a build may publish and show (publication plan)
+        run: bash tests/import/test_publication_plan.sh

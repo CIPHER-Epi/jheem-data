@@ -75,9 +75,12 @@ check.workflows <- function(dir) {
       }
       summary <- Filter(function(s) identical(s$name, "Summarize candidate for review"), steps)
       for (s in summary) {
-        if (!grepl("/^## Data quality$/,/^## Scope$/", s$run, fixed = TRUE) ||
-            !identical(s$env$HELD, "${{ steps.hold.outputs.held }}"))
-          fail(name, ": the run summary does not leave out the data-quality detail while held")
+        # Held or a reference rebuild: the compact summary (fixed fields only); CANDIDATE.md
+        # only when the publication plan says "full" (a routine build once cleared).
+        if (!grepl("scripts/ci/compact_summary.sh", s$run, fixed = TRUE) ||
+            !grepl('if [[ "$DETAIL" == full ]]', s$run, fixed = TRUE) ||
+            !identical(s$env$DETAIL, "${{ steps.plan.outputs.detail }}"))
+          fail(name, ": the run summary is not compact unless the publication plan allows the full one")
       }
     }
   }

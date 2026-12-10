@@ -1,15 +1,19 @@
 name: Log safety check
 
-# Checks on GitHub's own runner, with fabricated data only, that a build's data-bearing
-# output stays in runner-local files. Two jobs run the commands manager-build.yml uses for
-# that output (scripts/ci/quiet_step.sh and the failure summary,
-# scripts/summarize_build_failure.sh) on made-up merge and comparison output
-# (tests/import/fixtures/canary_*.R): one build succeeds, one is forced to fail. setup-r is
-# set up as in manager-build.yml, so its problem matchers turn console lines starting
-# "Error" or "Warning" into annotations; a control step makes one, to show they are on.
-# Each job checks its own step summaries; a last job reads both jobs' logs and annotations
-# through the API, and the run's artifacts and caches. None may contain a made-up value
-# (tests/import/fixtures/canaries.txt). No real data is read; nothing is uploaded or cached.
+# Checks on GitHub's own runner, with fabricated data only, that a held or reference build
+# keeps its data-bearing output in runner-local files and shows only fixed fields. Three
+# jobs run the commands manager-build.yml uses (scripts/ci/quiet_step.sh, the managers'
+# summarize_candidate.R and scripts/ci/compact_summary.sh, and the failure summary,
+# scripts/summarize_build_failure.sh) on made-up merge output, comparison output and review
+# reports (tests/import/fixtures/canary_*.R: made-up totals, reconciliation rows and
+# ordinary-looking data labels, in R errors, structural messages, dimension values and
+# check names): one build succeeds, one is stopped by a check quoting made-up totals, one
+# by an R error quoting made-up data labels. setup-r is set up as in manager-build.yml, so
+# its problem matchers turn console lines starting "Error" or "Warning" into annotations;
+# a control step makes one, to show they are on. Each job checks its own step summaries; a
+# last job reads every job's log and annotations through the API, and the run's artifacts
+# and caches. None may contain a made-up value (tests/import/fixtures/canaries.txt). No real
+# data is read; nothing is uploaded or cached.
 
 on:
   pull_request:
@@ -18,6 +22,9 @@ on:
       - '.github/workflows/manager-build.yml'
       - 'scripts/ci/quiet_step.sh'
       - 'scripts/summarize_build_failure.sh'
+      - 'scripts/ci/compact_summary.sh'
+      - 'scripts/ci/publication_plan.sh'
+      - 'data_processing/*/summarize_candidate.R'
       - 'tests/import/fixtures/**'
       - 'tests/import/test_log_safety.sh'
   workflow_dispatch:
@@ -37,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        outcome: [success, failure]
+        outcome: [success, failure, missing-object]
     steps:
       - name: Check out this repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -49,6 +56,11 @@ jobs:
         with:
           r-version: '4.4.2'
           use-public-rspm: true
+
+      - name: Install jsonlite (the summary renderers read JSON)
+        run: |
+          Rscript -e 'install.packages("jsonlite", repos = "https://packagemanager.posit.co/cran/__linux__/noble/2026-10-27")' > /dev/null 2>&1
+          Rscript -e 'cat("jsonlite", format(packageVersion("jsonlite")), "\n")'
 
       - name: Control - a console warning becomes an annotation
         run: |
@@ -76,29 +88,66 @@ jobs:
           jq -r '"Structural checks: \(.n_checks), failed: \(.n_failed), warnings: \(.warnings | length), notices: \(.notices | length); arrays compared: \(.value_delta.arrays_compared), with differences: \(.value_delta.arrays_with_differences), changed cells: \(.value_delta.changed_overlap_cells)"' \
             _ci_outputs/active_baseline_report.json
 
+      - name: Decide what this build may publish (held, as in this repository)
+        id: plan
+        env:
+          HELD: 'true'
+          REFERENCE: ''
+          RETAIN: ''
+          PUBLISH: 'true'
+          GIT_REF: ${{ github.ref }}
+        run: bash scripts/ci/publication_plan.sh
+
+      - name: Summarize candidate for review (fabricated reports, the managers' own renderer)
+        # manager-build.yml's summary step: summarize_candidate.R writes CANDIDATE.md and
+        # build_status.json; the plan says compact, so the run summary is the compact one.
+        if: steps.build.outcome == 'success'
+        env:
+          DETAIL: ${{ steps.plan.outputs.detail }}
+        run: |
+          set -euo pipefail
+          Rscript tests/import/fixtures/canary_reports.R _ci_outputs yes
+          bash scripts/ci/quiet_step.sh _ci_outputs/summary_step_log.txt \
+            Rscript data_processing/hiv.surveillance.manager/summarize_candidate.R _ci_outputs fixture-manager-v2026.11.12
+          if [[ "$DETAIL" == full ]]; then
+            cat _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            bash scripts/ci/compact_summary.sh _ci_outputs "HIV Surveillance Manager" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Summarize the failure
-        # manager-build.yml's command (there: if failure()); here the forced failure.
+        # manager-build.yml's command (there: if failure()); here the forced failures.
         if: steps.build.outcome == 'failure'
+        env:
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
           shopt -s nullglob
-          bash scripts/summarize_build_failure.sh _ci_outputs/build_log.txt \
-            >> "$GITHUB_STEP_SUMMARY"
-          echo "Build failed; the summary page names the step and the R error (digits masked). The logs stay on the runner."
+          detail=(); [[ "$DETAIL" == full ]] && detail=(--detail)
+          TIME_METRICS=_ci_outputs/resource_metrics.txt bash scripts/summarize_build_failure.sh "${detail[@]}" \
+            _ci_outputs/build_log.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "Build failed; the summary page names the step and the kind of error."
 
       - name: Check this job's outcome, logs on the runner and step summaries
         run: |
           set -euo pipefail
-          [[ "${{ steps.build.outcome }}" == "${{ matrix.outcome }}" ]] \
-            || { echo "The fabricated build's outcome was ${{ steps.build.outcome }}, not ${{ matrix.outcome }}"; exit 1; }
+          expected=failure; [[ "${{ matrix.outcome }}" == success ]] && expected=success
+          [[ "${{ steps.build.outcome }}" == "$expected" ]] \
+            || { echo "The fabricated build's outcome was ${{ steps.build.outcome }}, not $expected"; exit 1; }
+          [[ "${{ steps.plan.outputs.detail }}" == compact ]] || { echo "The plan did not say compact"; exit 1; }
           canaries=tests/import/fixtures/canaries.txt
           # Not vacuous: the runner-local logs hold the made-up values.
-          (( $(cat _ci_outputs/build_log.txt _ci_outputs/active_baseline_summary.txt | grep -c -F -f "$canaries") >= 10 ))
+          (( $(cat _ci_outputs/build_log.txt _ci_outputs/active_baseline_summary.txt | grep -c -F -f "$canaries") >= 8 ))
           # Each step's summary is a file in the runner's file-commands directory.
           summaries=$(find "$RUNNER_TEMP/_runner_file_commands" -name 'step_summary_*' -type f)
           [[ -n "$summaries" ]] || { echo "No step summary files found"; exit 1; }
-          if [[ "${{ matrix.outcome }}" == failure ]]; then
+          if [[ "$expected" == failure ]]; then
             grep -l '^## Build failed' $summaries > /dev/null || { echo "The failure summary was not written"; exit 1; }
-            grep -h '^- Message: withheld' $summaries > /dev/null || { echo "The error message was not withheld"; exit 1; }
+            grep -h '^- Category: ' $summaries || { echo "No failure category"; exit 1; }
+          else
+            # Not vacuous: CANDIDATE.md (on the runner) holds the made-up labels; the summary does not.
+            (( $(grep -c -F -f "$canaries" _ci_outputs/CANDIDATE.md) >= 3 ))
+            grep -hF '| Structural checks | 12 run; 1 failed; 1 warnings; 0 notices |' $summaries
+            grep -hF '| Reproduces the reference | yes; 9 of 9 requirements met |' $summaries
           fi
           if cat $summaries | grep -q -F -f "$canaries"; then echo "A made-up value reached a step summary"; exit 1; fi
           echo "Summaries checked: $(wc -l <<< "$summaries" | tr -d ' ') files, no made-up value"
@@ -130,7 +179,7 @@ jobs:
           gh api "$run/jobs?per_page=50" > "$RUNNER_TEMP/jobs.json"
           jq -r '.jobs[] | select(.name | startswith("Synthetic build")) | "\(.id)\t\(.name)\t\(.conclusion)"' \
             "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/synthetic.tsv"
-          [[ $(wc -l < "$RUNNER_TEMP/synthetic.tsv") -eq 2 ]] || { echo "Expected two synthetic jobs"; cat "$RUNNER_TEMP/synthetic.tsv"; exit 1; }
+          [[ $(wc -l < "$RUNNER_TEMP/synthetic.tsv") -eq 3 ]] || { echo "Expected three synthetic jobs"; cat "$RUNNER_TEMP/synthetic.tsv"; exit 1; }
           failed=0
           while IFS=$'\t' read -r id name conclusion; do
             [[ "$conclusion" == success ]] || { echo "$name: $conclusion"; failed=1; }

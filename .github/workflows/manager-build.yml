@@ -23,11 +23,14 @@ name: Manager Build (shared)
 #
 # Logs: the merge, the comparisons and the consumer and quality checks can print data
 # values, so each runs through scripts/ci/quiet_step.sh with its output in a file under
-# _ci_outputs on the runner, which is discarded after the run. The job log, annotations and
-# summary get only fields chosen to be safe (statuses, counts, digests, names, coordinates
-# from the JSON reports); a failure summary shows the R error with its digits masked
-# (scripts/summarize_build_failure.sh). Nothing is uploaded or cached while
-# .github/publication-hold holds manager-builds.
+# _ci_outputs on the runner, which is discarded after the run. The job log gets only fixed
+# labels, counts, yes/no results and verified digests. What a build may publish and show is
+# decided once (scripts/ci/publication_plan.sh): while .github/publication-hold holds
+# manager-builds, or for a reference rebuild, the run summary is compact
+# (scripts/ci/compact_summary.sh), a failure summary gives a fixed category, and nothing is
+# uploaded, cached or released (a reference rebuild in a private caller keeps its candidate
+# and may cache packages there). A routine build once cleared shows CANDIDATE.md and the
+# detailed failure summary, and uploads its evidence, as before.
 #
 # A private repository can call this workflow to build from this repository's code at an
 # exact revision (source_repository, source_ref) and keep the candidate as its own private
@@ -185,6 +188,17 @@ jobs:
         if: inputs.retain_candidate
         run: bash scripts/ci/private_retention.sh "$REPO" "$SOURCE_REPOSITORY"
 
+      - name: Decide what this build may publish
+        # Read by the cache, summary, upload and release steps below.
+        id: plan
+        env:
+          HELD: ${{ steps.hold.outputs.held }}
+          REFERENCE: ${{ inputs.reference_release_tag }}
+          RETAIN: ${{ steps.private.outputs.retain }}
+          PUBLISH: ${{ inputs.publish }}
+          GIT_REF: ${{ github.ref }}
+        run: bash scripts/ci/publication_plan.sh
+
       - name: Resolve the inputs
         # Before anything is installed: every input must exist on its host (historical
         # inputs on the repository .github/historical-inputs.tsv names; others on DATA_REPO).
@@ -270,8 +284,9 @@ jobs:
           '
 
       - name: Save R packages
-        # Packages only (no data), and only when manager-builds is not held.
-        if: steps.packages.outputs.cache-hit != 'true' && steps.hold.outputs.held == 'false'
+        # Packages only (no data), and only when manager-builds is not held, for a routine
+        # build or a private caller's (scripts/ci/publication_plan.sh).
+        if: steps.packages.outputs.cache-hit != 'true' && steps.hold.outputs.held == 'false' && steps.plan.outputs.package_cache == 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.R_LIBS_USER }}
@@ -459,9 +474,15 @@ jobs:
           assessed=$?
           set -e
           [[ -s _ci_outputs/reference_check.json ]] || { echo "The reproduction assessment wrote no result"; exit 1; }
-          # Each requirement's fixed fields: its name, pass or fail, and the counts and digests it observed.
-          jq -r '.requirements[] | "\(if .ok then "ok  " else "FAIL" end) \(.requirement): \(.observed)"' \
+          # Fixed labels only: each known requirement's name and result, and the comparison's counts.
+          jq -r '["Comparison completed", "Report complete", "Report is for these files", "No structural difference",
+                  "Every array compared", "No changed cells", "Stored data identical", "Verified metadata equivalent",
+                  "Managers equivalent"] as $known
+                 | .requirements | to_entries[]
+                 | "\(if .value.ok == true then "ok  " else "FAIL" end) \(if (.value.requirement | IN($known[])) then .value.requirement else "requirement \(.key + 1)" end)"' \
             _ci_outputs/reference_check.json
+          jq -r '"Arrays compared: \(.value_delta.arrays_compared | numbers), with differences: \(.value_delta.arrays_with_differences | numbers), changed cells: \(.value_delta.changed_overlap_cells | numbers) of \(.value_delta.cells_compared | numbers); data identical: \(.reproduction.data_identical | booleans)"' \
+            _ci_outputs/reference_report.json || true
           if [[ $assessed -ne 0 ]] || ! jq -e '.reproduced == true' _ci_outputs/reference_check.json > /dev/null; then
             echo "The candidate does not reproduce $REFERENCE_TAG (comparison exit $compared, assessment exit $assessed)"
             exit 1
@@ -478,12 +499,12 @@ jobs:
             bash "data_processing/$MANAGER_DIR/ci/consumers.sh"
           status=$?
           set -e
-          # Each consumer check's name and result, from the reports the check wrote.
+          # Counts only; the checks' names and details are in CANDIDATE.md and the reports.
           shopt -s nullglob
           for report in _ci_outputs/consumer*_report.json; do
-            jq -r --arg r "$(basename "$report")" '"\($r): \(if .passed then "passed" else "FAILED" end)",
-              (.checks | if type == "object" then to_entries[] | "  \(if .value.passed then "PASS" else "FAIL" end) \(.key)"
-                         else .[] | "  \(if .passed then "PASS" else "FAIL" end) \(.name // "check")" end)' "$report" || true
+            jq -r --arg r "$(basename "$report")" '(.checks | if type == "object" then [.[]] else . end) as $c
+              | "\($r): all passed: \(.passed == true); \($c | map(select(.passed == true)) | length) of \($c | length) checks passed"' \
+              "$report" || true
           done
           exit $status
 
@@ -498,19 +519,22 @@ jobs:
 
       - name: Summarize candidate for review
         env:
-          HELD: ${{ steps.hold.outputs.held }}
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
           set -euo pipefail
           bash scripts/ci/quiet_step.sh _ci_outputs/summary_step_log.txt \
             Rscript "data_processing/$MANAGER_DIR/summarize_candidate.R" _ci_outputs "$BASELINE_RELEASE"
-          if [[ "$HELD" != false ]]; then
-            # Publication hold: the data-quality detail stays on the runner.
-            sed '/^## Data quality$/,/^## Scope$/{/^## Scope$/!d;}' _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
-            printf '\n> **Publication hold** (`manager-builds`): the data-quality report, build artifacts and release are not published from this repository yet; see `.github/publication-hold`.\n' >> "$GITHUB_STEP_SUMMARY"
-          else
+          if [[ "$DETAIL" == full ]]; then
+            # A routine build once publishing is cleared: the full review summary, as before.
             cat _ci_outputs/CANDIDATE.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Held, or a reference rebuild: fixed labels, counts, results and digests only.
+            # CANDIDATE.md stays with the candidate.
+            bash scripts/ci/compact_summary.sh _ci_outputs "$MANAGER_NAME" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n> Compact summary: this build is held (`.github/publication-hold`) or rebuilds a reference release, so its review detail is not shown here.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq '{needs_review, structural_failures, baseline_release}' _ci_outputs/build_status.json
+          jq '{needs_review, structural_failures, additions, arrays_with_value_differences, data_identical_to_baseline}' \
+            _ci_outputs/build_status.json
 
       - name: Record the candidate
         # What a private check verifies the received file against: its SHA-256, and the
@@ -569,22 +593,28 @@ jobs:
           compression-level: 0
 
       - name: Summarize the failure
-        # The error that stopped the build, on the run's summary page.
+        # The step and error that stopped the build, on the run's summary page: a fixed
+        # category when held or a reference rebuild, the detail for a routine build once
+        # cleared (its logs are then in its artifact).
         if: failure()
+        env:
+          DETAIL: ${{ steps.plan.outputs.detail }}
         run: |
           shopt -s nullglob
-          # Only to the summary, with digits masked: echoed to the console, error lines
-          # would become annotations. The logs themselves stay on the runner.
-          bash scripts/summarize_build_failure.sh _ci_outputs/build_log.txt \
+          detail=(); [[ "$DETAIL" == full ]] && detail=(--detail)
+          # Only to the summary: echoed to the console, error lines would become annotations.
+          TIME_METRICS=_ci_outputs/resource_metrics.txt bash scripts/summarize_build_failure.sh "${detail[@]}" _ci_outputs/build_log.txt \
             _ci_outputs/active_baseline_summary.txt _ci_outputs/reference_summary.txt \
             _ci_outputs/reference_assessment.txt _ci_outputs/consumer_step_log.txt \
             _ci_outputs/consumer*_summary.txt _ci_outputs/quality_summary.txt \
             _ci_outputs/summary_step_log.txt >> "$GITHUB_STEP_SUMMARY"
-            echo "Build failed; the summary page names the step and the R error (digits masked). The logs stay on the runner."
+            echo "Build failed; the summary page names the step and the kind of error."
 
       - name: Upload candidate and evidence for review
-        # Not while 'manager-builds' is held (.github/publication-hold).
-        if: always() && steps.hold.outputs.held == 'false'
+        # Not while 'manager-builds' is held (.github/publication-hold), and never for a
+        # reference rebuild, which publishes nothing (scripts/ci/publication_plan.sh). A
+        # private caller keeps its candidate through the step above instead.
+        if: always() && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.RELEASE_STEM }}-build
@@ -597,7 +627,7 @@ jobs:
         # Runs from other branches are checks only and never publish; nor does any run
         # while 'manager-builds' is held (.github/publication-hold), nor a rebuild of an
         # existing release (reference_release_tag), which is a check, not a new release.
-        if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == ''
+        if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
         run: |
           set -euo pipefail
           VERSION_TAG="$RELEASE_STEM-v$BUILD_DATE"

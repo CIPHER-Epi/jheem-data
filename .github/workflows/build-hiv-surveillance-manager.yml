@@ -7,7 +7,8 @@ name: Build HIV Surveillance Manager
 # The defaults are the routine build. To rebuild an existing release, name each of its
 # recorded inputs by its dated tag (the baseline and the consumer check's syphilis
 # manager too) and the release as reference_release_tag: the build then must reproduce
-# it, and publishes nothing. Dated tags from tfojo1/jheem_analyses are read from there
+# it, and publishes nothing (no release, artifact or package cache; a compact summary).
+# Dated tags from tfojo1/jheem_analyses are read from there
 # only if .github/historical-inputs.tsv lists them.
 
 on:

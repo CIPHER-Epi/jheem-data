@@ -46,9 +46,13 @@ lists each kind of release that is held:
   releases go to this repository, `CIPHER-Epi/jheem-data`, once their hold is lifted.
 - The build workflows build and check as before, but publish no release, artifact or
   package cache. The merge and the comparison, consumer and quality steps keep their
-  output in files on the runner (`scripts/ci/quiet_step.sh`); the run log and summary get
-  only statuses, counts and digests, and a failure summary shows no log lines
-  (`scripts/summarize_build_failure.sh`). The **Log safety check** workflow shows this on
+  output in files on the runner (`scripts/ci/quiet_step.sh`). The run log gets only
+  statuses, counts and digests; the run summary is a compact table of fixed labels,
+  counts, results and digests (`scripts/ci/compact_summary.sh`); and a failure summary
+  names the log and a fixed kind of error, quoting no log text
+  (`scripts/summarize_build_failure.sh`). `scripts/ci/publication_plan.sh` decides this
+  once per build; a rebuild of a release (`reference_release_tag`) is treated the same
+  way even once publishing is cleared. The **Log safety check** workflow shows this on
   GitHub's runner with fabricated output.
 - The promote workflows stop before changing any release.
 
