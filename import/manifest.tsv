@@ -43,6 +43,7 @@ added	scripts/ci/private_retention.sh	Lets only a private caller of the shared b
 added	scripts/ci/check_reproduction.sh	The shared build's reference check, as a script for the syphilis build
 added	scripts/ci/syphilis_validation_summary.sh	Counts and results from a syphilis validation report, as JSON (no report text)
 added	scripts/ci/syphilis_summary.sh	The compact run summary of a held or rebuild syphilis build
+added	scripts/ci/run_writes.sh	Releases and caches attributable to one workflow run (for checks that a run wrote nothing)
 added	scripts/ci/quiet_step.sh	Runs a data-bearing build command with its output in a runner-local file only
 added	scripts/ci/compact_summary.sh	The run summary of a held or reference build: fixed labels, counts, results and digests
 added	scripts/ci/publication_plan.sh	What a build may publish and show (evidence, package cache, release, summary detail)
@@ -85,4 +86,5 @@ added	tests/import/test_publication_plan.sh	The publication plan for every combi
 added	tests/import/fixtures/canary_reports.R	Fabricated review reports with made-up data labels
 added	tests/import/test_syphilis_inputs.R	The syphilis build's input steps with fabricated releases on two hosts
 added	tests/import/test_syphilis_workflow.R	The syphilis build from the merge on, with fabricated data: logs, summaries, spec push, uploads and release
+added	tests/import/test_run_writes.sh	Write attribution with fabricated release and cache listings
 added	tests/import/fixtures/syphilis_canaries.txt	Made-up values the syphilis checks use, which must not reach public output

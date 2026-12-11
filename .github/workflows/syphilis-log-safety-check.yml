@@ -15,9 +15,11 @@ name: Syphilis log safety check
 # scripts/ci/publication_plan.sh and the workflow's conditions), that a release is asked for
 # only by a cleared routine build from main, and that the spec commit is pushed only by a
 # routine build from main and touches only the spec. This job then checks its own step
-# summaries; a last job reads this run's log and annotations through the API, and its
-# artifacts, the repository's caches and releases, and the branch head. No real data is read;
-# nothing is uploaded, cached, released or pushed.
+# summaries; a last job reads this run's log and annotations through the API, its artifacts,
+# the releases and caches attributable to this run (scripts/ci/run_writes.sh: published, uploaded
+# or saved for this run's ref since it started; releases and caches from before, or another
+# ref's, don't count), and the branch head. No real data is read; nothing is uploaded, cached,
+# released or pushed.
 
 on:
   pull_request:
@@ -32,6 +34,8 @@ on:
       - 'scripts/summarize_build_failure.sh'
       - 'tests/import/test_syphilis_workflow.R'
       - 'tests/import/fixtures/syphilis_canaries.txt'
+      - 'scripts/ci/run_writes.sh'
+      - 'tests/import/test_run_writes.sh'
   workflow_dispatch:
 
 permissions:
@@ -89,7 +93,7 @@ jobs:
           echo "Summaries checked: $(wc -l <<< "$summaries" | tr -d ' ') files, $(cat $summaries | wc -l | tr -d ' ') lines, no made-up value"
 
   verify:
-    name: Public log, annotations, artifacts, caches, releases and branch
+    name: Public log, annotations, and this run's artifacts, caches, releases and branch
     needs: synthetic
     if: always()
     runs-on: ubuntu-latest
@@ -108,7 +112,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read the synthetic job's public output and this repository's state
+      - name: Attribution of writes to a run (fabricated listings)
+        # A release and caches from before the run, with no writes, pass; a release published,
+        # an asset uploaded or a cache saved for the run's ref during the run fails.
+        run: bash tests/import/test_run_writes.sh
+
+      - name: Read the synthetic job's public output and this run's writes
         run: |
           set -euo pipefail
           canaries=tests/import/fixtures/syphilis_canaries.txt
@@ -138,11 +147,15 @@ jobs:
           (( leaked_log == 0 && leaked_annotations == 0 )) || failed=1
           (( control >= 1 )) || { echo "No control annotation, so the problem matchers were not on"; failed=1; }
           artifacts=$(gh api "$run/artifacts" --jq .total_count)
-          caches=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches" --jq .total_count)
-          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq length)
+          echo "Artifacts in this run: $artifacts"
+          (( artifacts == 0 )) || failed=1
+          # Releases and caches written by this run (all pages; any read error fails the check).
+          started=$(gh api "$run" --jq .run_started_at)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' | jq -s . > "$RUNNER_TEMP/releases.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s . > "$RUNNER_TEMP/caches.json"
+          bash scripts/ci/run_writes.sh "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/caches.json" "$started" "$GITHUB_REF" \
+            "$RUNNER_TEMP/run_writes.json" || failed=1
           head=$(gh api "repos/$GITHUB_REPOSITORY/branches/$HEAD_REF" --jq .commit.sha)
-          echo "Artifacts in this run: $artifacts; caches in the repository: $caches; releases in the repository: $releases"
           echo "Branch $HEAD_REF: $head (tested $HEAD_SHA)"
-          (( artifacts == 0 && caches == 0 && releases == 0 )) || failed=1
           [[ "$head" == "$HEAD_SHA" ]] || { echo "The branch moved during the run (a spec commit would show here)"; failed=1; }
           exit $failed
