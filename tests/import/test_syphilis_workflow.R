@@ -158,6 +158,7 @@ source("tests/helpers.R")
 CANARIES <- readLines("tests/import/fixtures/syphilis_canaries.txt")
 stopifnot(length(CANARIES) >= 5L)
 TO_CONSOLE <- identical(Sys.getenv("SYPHILIS_STEPS_TO_CONSOLE"), "true")
+printed_steps <- 0L
 # SYPHILIS_TEST_BOX names a directory to keep the scenario workspaces in (for debugging).
 box <- Sys.getenv("SYPHILIS_TEST_BOX", tempfile("syphilis-workflow-")); dir.create(box, showWarnings = FALSE)
 bin <- file.path(box, "bin"); dir.create(bin)
@@ -316,7 +317,7 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
     setwd(old)
     ran <- c(ran, s$name)
     if (TO_CONSOLE) {  # what the build's job log would show for this step
-      cat(sprintf("::group::%s / %s (exit %d)\n", name, s$name, code))
+      cat(sprintf("::group::%s / %s (exit %d)\n", name, s$name, code)); printed_steps <<- printed_steps + 1L
       writeLines(readLines(out)); cat("::endgroup::\n")
     }
     if (!is.null(s$id)) for (line in readLines(gh_out)) if (grepl("=", line, fixed = TRUE))
@@ -441,5 +442,6 @@ expect("cleared, routine, main, regressions: stops; the detailed failure summary
        identical(r$failed_at, "Validate structure") && identical(r$would_upload, "Upload build artifacts") && !r$release && !length(r$pushed),
        paste(r$failed_at, r$would_upload))
 
+if (TO_CONSOLE) cat(sprintf("Build steps printed to this log: %d\n", printed_steps))
 if (failures) { cat(failures, "syphilis workflow check(s) failed\n"); quit(save = "no", status = 1L) }
 cat("Syphilis workflow checks passed\n")

@@ -130,7 +130,11 @@ jobs:
           control=$(jq '[.[] | select(.message | test("syphilis log-safety control annotation"))] | length' "$RUNNER_TEMP/annotations.json")
           echo "Synthetic job log: $lines lines, $steps build steps printed, $leaked_log lines with a made-up value"
           echo "Annotations: $annotations, $leaked_annotations with a made-up value; control annotation: $control"
-          (( steps >= 60 )) || { echo "Fewer build steps in the log than expected: the check would be vacuous"; failed=1; }
+          # Not vacuous: every step the test ran is in the log (and there are many).
+          printed=$(sed -nE 's/^Build steps printed to this log: ([0-9]+)$/\1/p' "$RUNNER_TEMP/log.txt" | tail -1)
+          echo "Build steps the test printed: ${printed:-not reported}"
+          [[ "${printed:-}" =~ ^[0-9]+$ ]] && (( steps == printed && printed >= 50 )) \
+            || { echo "The log does not hold every build step the test printed: the check would be vacuous"; failed=1; }
           (( leaked_log == 0 && leaked_annotations == 0 )) || failed=1
           (( control >= 1 )) || { echo "No control annotation, so the problem matchers were not on"; failed=1; }
           artifacts=$(gh api "$run/artifacts" --jq .total_count)
