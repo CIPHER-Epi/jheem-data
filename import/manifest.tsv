@@ -20,8 +20,8 @@ edited	.github/workflows/build-census-manager.yml	Passes reference_release_tag (
 edited	.github/workflows/build-hiv-surveillance-manager.yml	Dated baseline, consumer syphilis and reference inputs for rebuilding a release; routine defaults unchanged
 edited	data_processing/hiv.surveillance.manager/ci/inputs.sh	The consumer check's syphilis manager from SYPHILIS_CONSUMER_RELEASE (syphilis-manager-latest by default)
 edited	scripts/summarize_build_failure.sh	Held or a reference rebuild: the failing log and a fixed kind of error, no log text; --detail keeps the routine summary
-edited	scripts/ci/manager_build.sh	Inputs read from DATA_REPO, or from their original repository if .github/historical-inputs.tsv lists them (checked against its SHA-256); an input missing from its host is an error, and no input is read if the list is missing, empty or unreadable; each read recorded; fetch_matching reads every asset matching a pattern, refusing a historical release listed only in part
-edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release, artifacts and package cache (scripts/ci/publication_plan.sh); data-bearing output in runner-local files and a compact summary; inputs resolved per host first (historical inputs from their original repository); a rebuild of a release (reference_release_tag, r_version, cran_snapshot_date) from a clean library that must reproduce it and never updates the spec or publishes
+edited	scripts/ci/manager_build.sh	Inputs read from DATA_REPO, or from their original repository if .github/historical-inputs.tsv lists them (checked against its SHA-256); an input missing from its host is an error, and no input is read if the list is missing, empty or unreadable; each read recorded; fetch_matching reads every asset matching a pattern (for a historical release, exactly the pinned ones, checked both ways); release_asset_names fails on a lookup error
+edited	.github/workflows/build-syphilis-manager.yml	Publish and update the spec from main; publication hold on release, artifacts and package cache (scripts/ci/publication_plan.sh); data-bearing output in runner-local files and a compact summary; inputs resolved per host first (historical inputs from their original repository); a rebuild of a release (reference_release_tag, r_version, cran_snapshot_date) from a clean library that must reproduce it and never updates the spec or publishes; jheem2 always installed from its checkout, installed packages recorded
 edited	.github/workflows/promote-census-manager.yml	Publication hold; review confirmation covers the application-side SHIELD check
 edited	.github/workflows/promote-hiv-surveillance-manager.yml	Publication hold
 edited	.github/workflows/promote-syphilis-manager.yml	Publication hold
@@ -37,6 +37,7 @@ added	.github/publication-hold	Kinds of public release this repository may not p
 added	scripts/publication_hold.R	Publication hold for the upload scripts
 added	scripts/ci/publication_cleared.sh	Publication hold for workflows and shell scripts: succeeds only when a kind is explicitly cleared
 added	.github/workflows/source-import-check.yml	Checks this import on pull requests
+added	.github/workflows/syphilis-log-safety-check.yml	Checks on GitHub's runner, with fabricated data, what the syphilis build prints and may write
 added	.github/historical-inputs.tsv	Dated releases in tfojo1/jheem_analyses the builds may read, with their expected SHA-256
 added	scripts/ci/private_retention.sh	Lets only a private caller of the shared build keep its candidate
 added	scripts/ci/check_reproduction.sh	The shared build's reference check, as a script for the syphilis build
@@ -84,3 +85,4 @@ added	tests/import/test_publication_plan.sh	The publication plan for every combi
 added	tests/import/fixtures/canary_reports.R	Fabricated review reports with made-up data labels
 added	tests/import/test_syphilis_inputs.R	The syphilis build's input steps with fabricated releases on two hosts
 added	tests/import/test_syphilis_workflow.R	The syphilis build from the merge on, with fabricated data: logs, summaries, spec push, uploads and release
+added	tests/import/fixtures/syphilis_canaries.txt	Made-up values the syphilis checks use, which must not reach public output

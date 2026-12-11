@@ -14,6 +14,10 @@
 # (every step's console output); no made-up value in a held or rebuild summary; which
 # uploads would run; whether the spec commit is pushed (and touches only the spec); and
 # that only a cleared routine build from main asks for a release.
+# SYPHILIS_STEPS_TO_CONSOLE=true (the hosted Syphilis log safety check): each step's output is
+# also printed to this process's console, i.e. the job log, as the build would print it, and
+# the compact summaries of held and rebuild scenarios are appended to the job's step summary
+# ($GITHUB_STEP_SUMMARY), so GitHub's problem matchers, log and summary see the real output.
 # Run from the repository root: Rscript tests/import/test_syphilis_workflow.R
 `%||%` <- function(x, y) if (is.null(x)) y else x
 root <- getwd()
@@ -151,7 +155,9 @@ for (n in names(controls)) expect(paste("negative control caught:", n), length(c
 # Part 2: the steps from the merge on, run with fabricated data
 # ---------------------------------------------------------------------------------------
 source("tests/helpers.R")
-CANARIES <- c("CANARY-SYPH-COUNTY", "4815162342", "Fakesburg", "fake_syph_total", "9998887", "syph_canary_source")
+CANARIES <- readLines("tests/import/fixtures/syphilis_canaries.txt")
+stopifnot(length(CANARIES) >= 5L)
+TO_CONSOLE <- identical(Sys.getenv("SYPHILIS_STEPS_TO_CONSOLE"), "true")
 # SYPHILIS_TEST_BOX names a directory to keep the scenario workspaces in (for debugging).
 box <- Sys.getenv("SYPHILIS_TEST_BOX", tempfile("syphilis-workflow-")); dir.create(box, showWarnings = FALSE)
 bin <- file.path(box, "bin"); dir.create(bin)
@@ -179,6 +185,8 @@ writeLines(c(
   "                 echo 'RESULT: PASS with additions (1 warning, 0 notices — spec will be auto-updated)'; code=2 ;;",
   "      fail) echo 'Result: 118 passed, 2 failed'; echo; echo 'FAILURES:'; echo '  [ERROR] year lost values in fake_syph_total: 9998887'",
   "            echo '  [ERROR] location CANARY-SYPH-COUNTY missing'; echo; echo 'RESULT: FAIL (2 failures, 0 warnings)'; code=1 ;;",
+  "      fail2) echo 'Result: 118 passed, 2 failed'; echo; echo 'FAILURES:'; echo '  [ERROR] year lost values in fake_syph_total: 9998887'",
+  "            echo '  [ERROR] ontology Fakesburg changed'; echo; echo 'RESULT: FAIL (2 failures, 0 warnings)'; code=1 ;;",
   "    esac",
   "    echo; echo '=== DATA QUALITY REPORT ==='; echo '--- Dimension Value Sanity ---'",
   "    echo '  3 issue(s) found (2 known issue(s) suppressed):'",
@@ -233,6 +241,21 @@ jsonlite::write_json(list(tag_name = REF_TAG, assets = lapply(c("syphilis.manage
   list(name = a, digest = paste0("sha256:", sha(file.path(hosts, REF_TAG, a)))))), file.path(hosts, paste0(REF_TAG, ".json")), auto_unbox = TRUE)
 historical <- c("# fixture", vapply(c("syphilis.manager.rdata", "validation_report.txt"), function(a)
   paste(REF_TAG, a, "tfojo1/jheem_analyses", sha(file.path(hosts, REF_TAG, a)), sep = "\t"), ""))
+# A Dec 9-like reference: built against the same (pre-update) spec, its validation found two
+# structural failures; a rebuild must report them as the same, and any change as a difference.
+REF9_TAG <- "syphilis-manager-v2026.12.09"
+dir.create(file.path(hosts, REF9_TAG))
+writeLines("the published reference, Dec 9 style", file.path(hosts, REF9_TAG, "syphilis.manager.rdata"))
+writeLines(c("=== STRUCTURAL VALIDATION ===", "", "Checked 3 outcomes, 4 sources, 5 ontologies, 108 stratifications (120 total)",
+             "Result: 118 passed, 2 failed", "", "FAILURES:", "  [ERROR] year lost values in fake_syph_total: 9998887",
+             "  [ERROR] location CANARY-SYPH-COUNTY missing", "", "RESULT: FAIL (2 failures, 0 warnings)", "",
+             "=== DATA QUALITY REPORT ===", "--- Dimension Value Sanity ---", "  3 issue(s) found (2 known issue(s) suppressed):",
+             "--- Marginal Consistency (via inspect.marginals) ---", "  Outcomes checked: 10 (ok: 8, with discrepancies: 2, errors: 0)"),
+           file.path(hosts, REF9_TAG, "validation_report.txt"))
+jsonlite::write_json(list(tag_name = REF9_TAG, assets = lapply(c("syphilis.manager.rdata", "validation_report.txt"), function(a)
+  list(name = a, digest = paste0("sha256:", sha(file.path(hosts, REF9_TAG, a)))))), file.path(hosts, paste0(REF9_TAG, ".json")), auto_unbox = TRUE)
+historical <- c(historical, vapply(c("syphilis.manager.rdata", "validation_report.txt"), function(a)
+  paste(REF9_TAG, a, "tfojo1/jheem_analyses", sha(file.path(hosts, REF9_TAG, a)), sep = "\t"), ""))
 
 RUN_FROM <- which(vapply(steps, function(s) identical(s$name, "Run merge pipeline"), NA))
 SPEC <- "data_processing/syphilis.manager/validation/syphilis_manager_spec.json"
@@ -260,7 +283,8 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
   cand_sha <- digest::digest(charToRaw(candidate), algo = "sha256", serialize = FALSE)
   rebuild <- nov5; relabelled <- nov5; relabelled$url <- list("changed")
   report <- compare_managers(nov5, if (compare == "good") rebuild else relabelled)
-  report$reproduction$reference_sha256 <- REF_SHA; report$reproduction$candidate_sha256 <- cand_sha
+  ref_sha <- if (nzchar(reference)) sha(file.path(hosts, reference, "syphilis.manager.rdata")) else REF_SHA
+  report$reproduction$reference_sha256 <- ref_sha; report$reproduction$candidate_sha256 <- cand_sha
   report_file <- file.path(ws, "compare_report.out"); write_report(report, report_file)
 
   context <- c(plan_context(held, reference, ref), list("inputs.force_update_spec" = force, "inputs.jheem2_ref" = "dev"))
@@ -291,12 +315,19 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
     code <- system2("env", c(paste0(names(env), "=", shQuote(env)), "bash", "-e", f), stdout = out, stderr = out)
     setwd(old)
     ran <- c(ran, s$name)
+    if (TO_CONSOLE) {  # what the build's job log would show for this step
+      cat(sprintf("::group::%s / %s (exit %d)\n", name, s$name, code))
+      writeLines(readLines(out)); cat("::endgroup::\n")
+    }
     if (!is.null(s$id)) for (line in readLines(gh_out)) if (grepl("=", line, fixed = TRUE))
       context[[paste0("steps.", s$id, ".outputs.", sub("=.*$", "", line))]] <- sub("^[^=]*=", "", line)
     if (code != 0L && !failed) { failed <- TRUE; failed_at <- s$name }
   }
   console <- unlist(lapply(list.files(ws, "^step[0-9]+\\.out$", full.names = TRUE), readLines))
   summary <- readLines(file.path(ws, "summary.out"))
+  # A held or rebuild scenario's summary must be compact: append it to the job's own summary.
+  if (TO_CONSOLE && nzchar(Sys.getenv("GITHUB_STEP_SUMMARY")) && !(held == "false" && reference == ""))
+    cat(c(sprintf("### Scenario: %s", name), "", summary, ""), file = Sys.getenv("GITHUB_STEP_SUMMARY"), sep = "\n", append = TRUE)
   remote_after <- system2("git", c("-C", shQuote(remote), "rev-parse", "main"), stdout = TRUE)
   pushed <- if (identical(remote_before, remote_after)) character() else
     system2("git", c("-C", shQuote(remote), "diff", "--name-only", remote_before, remote_after), stdout = TRUE)
@@ -367,6 +398,23 @@ expect("held, rebuild, main, additions: the spec is not touched; findings differ
 r <- run_scenario("held rebuild regressions", held = "true", reference = REF_TAG, validation = "fail")
 expect("held, rebuild, regressions against the active spec: recorded, not gating (the reproduction decides)",
        is.na(r$failed_at) && grepl("fail; 120 checks, 118 passed, 2 failed", row(r, "Structural validation \\(active spec\\)")) && !length(r$pushed))
+
+r <- run_scenario("held rebuild dec9 same failures", held = "true", reference = REF9_TAG, validation = "fail")
+common("held, rebuild of a Dec 9-like reference, same pre-update-spec failures", r)
+expect("held, rebuild, the reference's own 2 failures found again: reproduces; findings the same, message by message; spec untouched",
+       is.na(r$failed_at) && grepl("yes; 9 of 9 requirements met", row(r, "Reproduces the reference")) &&
+         grepl("^\\| Review findings as the reference's \\| yes; 0 of 13 counts differ", row(r, "Review findings as the reference's")) &&
+         grepl("failures: 2 same, 0 only here, 0 only in the reference", row(r, "Structural messages as the reference's"), fixed = TRUE) &&
+         grepl("unchanged_rebuild", row(r, "Spec")) && !length(r$pushed) && !length(r$writes) && !length(r$would_upload),
+       paste(r$failed_at, row(r, "Structural messages as the reference's")))
+
+r <- run_scenario("held rebuild dec9 changed failure", held = "true", reference = REF9_TAG, validation = "fail2")
+common("held, rebuild of a Dec 9-like reference, one failure changed", r)
+expect("held, rebuild, one failure differs from the reference's: reported as a difference, not approved; still not gating",
+       is.na(r$failed_at) && grepl("^\\| Review findings as the reference's \\| no;", row(r, "Review findings as the reference's")) &&
+         grepl("failures: 1 same, 1 only here, 1 only in the reference", row(r, "Structural messages as the reference's"), fixed = TRUE) &&
+         !length(r$pushed) && !length(r$writes),
+       paste(r$failed_at, row(r, "Structural messages as the reference's")))
 
 r <- run_scenario("held rebuild not reproduced", held = "true", reference = REF_TAG, compare = "relabelled")
 common("held, rebuild, not reproduced", r)

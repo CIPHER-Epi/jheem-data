@@ -81,10 +81,11 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   is an error. Each build records where every input came from in `input_sources.tsv`.
   The list is tracked: if it is missing, empty or unreadable, no input is read at all
   (its tags are never taken for new ones). So far it holds the inputs and results of the
-  November 5 census build (with its November 4 baseline), the December 2 HIV build and
-  the December 4 syphilis build. A build that reads every matching asset of a release
-  (the syphilis build's raw-data archives) refuses a historical release the list names
-  only in part.
+  November 5 census build (with its November 4 baseline), the December 2 HIV build, and
+  the December 4 and December 9 syphilis builds (December 9 is the syphilis reference). A
+  build that reads every matching asset of a release (the syphilis build's sections and
+  raw-data archives) needs the pinned and the published names to be the same, both ways;
+  a lookup error is never taken for an absent file.
 - **Reproducing a release.** A build that names `reference_release_tag` must reproduce
   that release completely: `census/compare.R` (the comparison the November 5
   reproduction uses) must exit 0, and `validation/assess_reproduction.R` requires a

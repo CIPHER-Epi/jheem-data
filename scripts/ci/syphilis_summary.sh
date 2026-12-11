@@ -59,6 +59,8 @@ if [[ -f "$dir/reference_check.json" ]]; then
   if [[ -f "$dir/review_findings.json" ]]; then
     differ=$(value review_findings.json '[.fields[] | select(.same != true)] | length')
     echo "| Review findings as the reference's | $(yes_no "$(value review_findings.json .match)"); $(count "$differ") of $(count "$(value review_findings.json '.fields | length')") counts differ |"
+    m() { echo "$(count "$(value review_findings.json ".messages.$1.same")") same, $(count "$(value review_findings.json ".messages.$1.only_build")") only here, $(count "$(value review_findings.json ".messages.$1.only_reference")") only in the reference"; }
+    echo "| Structural messages as the reference's | failures: $(m failures); warnings: $(m warnings); notices: $(m notices) |"
   else
     echo "| Review findings as the reference's | not recorded |"
   fi

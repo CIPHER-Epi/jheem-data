@@ -82,28 +82,37 @@ report stays on the runner. A failed build's summary names the log and the kind 
 #### Rebuilding an existing release
 
 To check that this repository reproduces a published syphilis manager, name that build's
-exact inputs and the release to reproduce. For the December 4 promotion:
+exact inputs and the release to reproduce. The reference for this repository's syphilis
+build is the December 9 release (built at `14965bf1`, whose merge code this repository has):
 
 ```bash
 gh workflow run "Build Syphilis Manager" \
   --repo CIPHER-Epi/jheem-data \
-  -f sections_release_tag=syphilis-sections-v2026.12.04 \
+  -f sections_release_tag=syphilis-sections-v2026.12.09 \
   -f raw_data_release_tag=data-raw-v2026.11.05 \
   -f deps_release_tag=data-managers-v2026.12.03 \
   -f jheem2_ref=ed710747637538213a386817939a0c371b8f1756 \
   -f r_version=4.6.2 \
-  -f reference_release_tag=syphilis-manager-v2026.12.04
+  -f cran_snapshot_date=2026-12-03 \
+  -f reference_release_tag=syphilis-manager-v2026.12.09
 ```
+
+The December 9 build restored a package library saved on December 3 (with jheem2 built from
+`ed710747`), so its CRAN packages are those Posit served on December 3; the six it
+reinstalled on December 9 had the same versions. The December 4 release
+(`syphilis-manager-v2026.12.04`) is listed too, for history: it was built before Zoe's
+`7ea9c9b7` changed the metadata of three merge-time `put` calls, so this repository's code is
+expected to reproduce its data but not its `url`/`details` metadata.
 
 Those dated releases are in `tfojo1/jheem_analyses`; they are read from there only because
 [`.github/historical-inputs.tsv`](../.github/historical-inputs.tsv) lists them with the
 SHA-256 each file must have. A rebuild installs its R packages into an empty library and
 must reproduce the reference completely (`reference_check.json`: same data, all metadata,
 every array). Its validation against the active spec, and how its review findings compare
-with the reference's own validation report (counts only), are recorded but don't decide
-it. It never changes the spec and never publishes, even once publishing is cleared.
-`cran_snapshot_date` pins CRAN packages to a date; the December 4 build used the packages
-current that day.
+with the reference's own validation report (the counts, and each structural failure,
+warning and notice matched by its digest, without the text), are recorded but don't decide
+it: a difference is reported, never accepted. It never changes the spec and never
+publishes, even once publishing is cleared.
 
 ### Reading the Build Results
 

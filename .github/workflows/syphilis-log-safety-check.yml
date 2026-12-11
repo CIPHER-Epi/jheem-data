@@ -1,0 +1,144 @@
+name: Syphilis log safety check
+
+# Checks on GitHub's own runner, with fabricated data only, what Build Syphilis Manager prints
+# and may write. tests/import/test_syphilis_workflow.R runs that workflow's own steps, from the
+# merge on, in thirteen success and failure scenarios (held, cleared, routine, rebuild; a failed
+# merge, a crashed validation, a rebuild that is not reproduced, a Dec 9-like rebuild whose
+# structural failures match or differ from its reference's) with a stub R that prints made-up
+# values (tests/import/fixtures/syphilis_canaries.txt), a stub gh that records but never
+# performs a write, and a local git remote for the spec commit. With
+# SYPHILIS_STEPS_TO_CONSOLE=true each step's output goes to this job's log, as the build would
+# print it, and each held or rebuild scenario's summary to this job's step summary. setup-r is
+# set up as in the build, so its problem matchers turn console lines starting "Error" or
+# "Warning" into annotations; a control step makes one, to show they are on.
+# The test itself checks, per scenario: which uploads, cache saves and release would run (from
+# scripts/ci/publication_plan.sh and the workflow's conditions), that a release is asked for
+# only by a cleared routine build from main, and that the spec commit is pushed only by a
+# routine build from main and touches only the spec. This job then checks its own step
+# summaries; a last job reads this run's log and annotations through the API, and its
+# artifacts, the repository's caches and releases, and the branch head. No real data is read;
+# nothing is uploaded, cached, released or pushed.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/syphilis-log-safety-check.yml'
+      - '.github/workflows/build-syphilis-manager.yml'
+      - 'scripts/ci/quiet_step.sh'
+      - 'scripts/ci/publication_plan.sh'
+      - 'scripts/ci/syphilis_summary.sh'
+      - 'scripts/ci/syphilis_validation_summary.sh'
+      - 'scripts/ci/check_reproduction.sh'
+      - 'scripts/summarize_build_failure.sh'
+      - 'tests/import/test_syphilis_workflow.R'
+      - 'tests/import/fixtures/syphilis_canaries.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syphilis-log-safety-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic:
+    name: Syphilis build steps with fabricated data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up R (with its problem matchers, as in build-syphilis-manager.yml)
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.4.2'
+          use-public-rspm: true
+
+      - name: Install the packages the test uses
+        run: |
+          Rscript -e 'install.packages(c("jsonlite", "digest", "yaml"), repos = "https://packagemanager.posit.co/cran/__linux__/noble/2026-10-27")' > /dev/null 2>&1
+          Rscript -e 'for (p in c("jsonlite", "digest", "yaml")) cat(p, format(packageVersion(p)), "\n")'
+
+      - name: Control - a console warning becomes an annotation
+        run: |
+          echo "Warning: syphilis log-safety control annotation (expected; no data)"
+
+      - name: Run the build's steps in thirteen scenarios (their output to this log and summary)
+        env:
+          SYPHILIS_STEPS_TO_CONSOLE: 'true'
+        run: Rscript tests/import/test_syphilis_workflow.R
+
+      - name: Check this job's step summaries
+        run: |
+          set -euo pipefail
+          canaries=tests/import/fixtures/syphilis_canaries.txt
+          summaries=$(find "$RUNNER_TEMP/_runner_file_commands" -name 'step_summary_*' -type f)
+          [[ -n "$summaries" ]] || { echo "No step summary files found"; exit 1; }
+          # Not vacuous: the compact tables, a rebuild's reproduction and findings, and a failure summary are there.
+          (( $(cat $summaries | grep -c '^### Scenario: ') >= 9 )) || { echo "Fewer than nine scenario summaries"; exit 1; }
+          grep -hF '| Structural validation (active spec) | pass; 120 checks, 120 passed, 0 failed; 0 warnings, 0 notices |' $summaries
+          grep -hF '| Reproduces the reference | yes; 9 of 9 requirements met |' $summaries
+          grep -hF 'failures: 2 same, 0 only here, 0 only in the reference' $summaries
+          grep -hF 'failures: 1 same, 1 only here, 1 only in the reference' $summaries
+          grep -h '^- Category: ' $summaries
+          if cat $summaries | grep -q -F -f "$canaries"; then echo "A made-up value reached a step summary"; exit 1; fi
+          echo "Summaries checked: $(wc -l <<< "$summaries" | tr -d ' ') files, $(cat $summaries | wc -l | tr -d ' ') lines, no made-up value"
+
+  verify:
+    name: Public log, annotations, artifacts, caches, releases and branch
+    needs: synthetic
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Read the synthetic job's public output and this repository's state
+        run: |
+          set -euo pipefail
+          canaries=tests/import/fixtures/syphilis_canaries.txt
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "$run/jobs?per_page=50" > "$RUNNER_TEMP/jobs.json"
+          read -r id conclusion < <(jq -r '.jobs[] | select(.name == "Syphilis build steps with fabricated data") | "\(.id) \(.conclusion)"' "$RUNNER_TEMP/jobs.json")
+          failed=0
+          [[ "$conclusion" == success ]] || { echo "Synthetic job: $conclusion"; failed=1; }
+          # Without each line's timestamp, whose digits could match a made-up value by chance.
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" \
+            | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' > "$RUNNER_TEMP/log.txt"
+          gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" > "$RUNNER_TEMP/annotations.json"
+          lines=$(wc -l < "$RUNNER_TEMP/log.txt" | tr -d ' ')
+          steps=$(grep -c '^##\[group\].* (exit [0-9]*)$' "$RUNNER_TEMP/log.txt" || true)
+          leaked_log=$(grep -c -F -f "$canaries" "$RUNNER_TEMP/log.txt" || true)
+          annotations=$(jq 'length' "$RUNNER_TEMP/annotations.json")
+          leaked_annotations=$(jq -r '.[] | "\(.title // "") \(.message // "") \(.raw_details // "")"' "$RUNNER_TEMP/annotations.json" \
+            | grep -c -F -f "$canaries" || true)
+          control=$(jq '[.[] | select(.message | test("syphilis log-safety control annotation"))] | length' "$RUNNER_TEMP/annotations.json")
+          echo "Synthetic job log: $lines lines, $steps build steps printed, $leaked_log lines with a made-up value"
+          echo "Annotations: $annotations, $leaked_annotations with a made-up value; control annotation: $control"
+          (( steps >= 60 )) || { echo "Fewer build steps in the log than expected: the check would be vacuous"; failed=1; }
+          (( leaked_log == 0 && leaked_annotations == 0 )) || failed=1
+          (( control >= 1 )) || { echo "No control annotation, so the problem matchers were not on"; failed=1; }
+          artifacts=$(gh api "$run/artifacts" --jq .total_count)
+          caches=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches" --jq .total_count)
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq length)
+          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/$HEAD_REF" --jq .commit.sha)
+          echo "Artifacts in this run: $artifacts; caches in the repository: $caches; releases in the repository: $releases"
+          echo "Branch $HEAD_REF: $head (tested $HEAD_SHA)"
+          (( artifacts == 0 && caches == 0 && releases == 0 )) || failed=1
+          [[ "$head" == "$HEAD_SHA" ]] || { echo "The branch moved during the run (a spec commit would show here)"; failed=1; }
+          exit $failed

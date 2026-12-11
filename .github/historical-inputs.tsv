@@ -76,3 +76,18 @@ data-managers-v2026.12.03	stratification_analysis_results_county_based.rdata	tfo
 data-managers-v2026.12.03	surveillance.manager.rdata	tfojo1/jheem_analyses	7700897d341e6202057f7dfeffc8d0cb7999f0d16114908736691ac4e6f4f70d
 syphilis-manager-v2026.12.04	syphilis.manager.rdata	tfojo1/jheem_analyses	5493216ff66480437a1ae03924ca96e3ddabe10778db5c12d30de5c1fa18cd36
 syphilis-manager-v2026.12.04	validation_report.txt	tfojo1/jheem_analyses	717281df3affbf899e0a89305acc061739c8937816f6099f480d96d6eec7ae5f
+#
+# The December 9 syphilis build (syphilis-manager-v2026.12.09, built at tfojo1/jheem_analyses
+# 14965bf1): the strict reference for this repository's syphilis build. Its sections and their
+# manifest; its raw data and dependencies are the Dec 4 build's (listed above); the published
+# manager and its validation report. Digests: GitHub's published digests on Dec 11, each equal
+# to the one the Dec 9 build recorded in its input_identity.txt (the four section digests
+# reproduce its files hash 5fedb0bb4ba2, and its manifest lists the same four).
+syphilis-sections-v2026.12.09	SHA256SUMS.txt	tfojo1/jheem_analyses	534424b30a284d2692f6318e035ae8c3308a9c18e527ad7dc750296d2cad47f4
+syphilis-sections-v2026.12.09	provenance.json	tfojo1/jheem_analyses	7295a26a35a608e7dd65e26a350c4385f802655e7d5ca09a28928d2170a94f3a
+syphilis-sections-v2026.12.09	syphilis.manager_section1.rdata	tfojo1/jheem_analyses	9c53ad6dec4b7959a1a6f117c6347305a0fb769eef455da1ef20daacf7fb5a78
+syphilis-sections-v2026.12.09	syphilis.manager_section2.rdata	tfojo1/jheem_analyses	f4d1b4346bff288904cc730c38880995a36c36d45071fdf7ce3fcd0b9321da7d
+syphilis-sections-v2026.12.09	syphilis.manager_section3.rdata	tfojo1/jheem_analyses	bd8d6d37073abda729b225aebb80a091eb218f809e6e5a8f00179db50085e213
+syphilis-sections-v2026.12.09	syphilis.manager_section4.rdata	tfojo1/jheem_analyses	15aef4fbbffd136f42cc00c667ffbb014fbcf78fd00d30d0c79283edaf2e896e
+syphilis-manager-v2026.12.09	syphilis.manager.rdata	tfojo1/jheem_analyses	782beedd8eb73306bbf44a115c7d9b8762cc6942f775c3acf5570d91deeb6812
+syphilis-manager-v2026.12.09	validation_report.txt	tfojo1/jheem_analyses	7feba0a5ed720116b87eaf608baab7a5397809733d7f5a47b1715dedea772ada

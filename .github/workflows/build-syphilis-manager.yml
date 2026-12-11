@@ -217,7 +217,18 @@ jobs:
           # bayesian.simulations imports distributions but doesn't name its GitHub home, so on an
           # empty library (e.g., a new R release) jheem2's Remotes install it first and it fails.
           remotes::install_github("tfojo1/distributions")
-          remotes::install_local("_jheem2", upgrade = "never")
+          # Always from this checkout: for a local source remotes compares only the version
+          # number, so a restored library with the same jheem2 version would otherwise be kept,
+          # and the build would record a jheem2 commit it did not install (as in the old
+          # repository's builds of Dec 4 and Dec 9, which ran the jheem2 cached on Dec 3).
+          remotes::install_local("_jheem2", upgrade = "never", force = TRUE)
+          # What is installed: names, versions and GitHub commits only.
+          dir.create("_ci_outputs", showWarnings = FALSE)
+          ip <- installed.packages(lib.loc = .libPaths()[1], fields = "RemoteSha")
+          rows <- data.frame(package = ip[, "Package"], version = ip[, "Version"], remote_sha = ip[, "RemoteSha"])
+          write.table(rows, "_ci_outputs/r_packages.tsv", sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+          cat(sprintf("Installed: %s %s%s\n", rows$package, rows$version,
+                      ifelse(is.na(rows$remote_sha), "", paste0(" (", rows$remote_sha, ")"))), sep = "")
         shell: Rscript {0}
 
       - name: Save R packages
@@ -234,10 +245,24 @@ jobs:
           set -euo pipefail
           source scripts/ci/manager_build.sh
           mkdir -p _ci_inputs/sections _ci_outputs
+          # The release's manifest (SHA256SUMS.txt), decided before anything is read. The
+          # lookup must succeed: a lookup error stops the build, never reads as "no manifest".
+          # For a historical release the list decides: a pinned manifest must be published and
+          # is required; a published one must be pinned. A release in this repository that
+          # publishes none (sections uploaded before manifests existed) is read without one.
+          names=$(release_asset_names "$SECTIONS_RELEASE")
+          published=false; grep -qxF SHA256SUMS.txt <<< "$names" && published=true
+          kind=$(input_host "$SECTIONS_RELEASE" | cut -d' ' -f1)
+          if [[ "$kind" == historical ]]; then
+            pinned_names=$(historical_rows "$SECTIONS_RELEASE" | cut -f1)
+            pinned=false; grep -qxF SHA256SUMS.txt <<< "$pinned_names" && pinned=true
+            [[ "$pinned" == "$published" ]] || { echo "SHA256SUMS.txt of $SECTIONS_RELEASE: pinned $pinned, published $published; they must agree"; exit 1; }
+          fi
           fetch_matching "$SECTIONS_RELEASE" _ci_inputs/sections "syphilis.manager_section*.rdata"
-          # The section files must be those of the release's manifest, when it has one.
-          if gh api "repos/$(input_host "$SECTIONS_RELEASE" | cut -d' ' -f2)/releases/tags/$SECTIONS_RELEASE" \
-               --jq '.assets[].name' | grep -qx SHA256SUMS.txt; then
+          if [[ "$published" == false ]]; then
+            echo "$SECTIONS_RELEASE publishes no SHA256SUMS.txt: each section file was checked against its own digest only"
+          else
+            # The section files must be exactly those of the manifest, with its digests.
             fetch_input "$SECTIONS_RELEASE" _ci_inputs/sections_manifest SHA256SUMS.txt
             tr -d '\r' < _ci_inputs/sections_manifest/SHA256SUMS.txt > _ci_inputs/sections_manifest/checked.txt
             [[ "$(sed -E 's/^[0-9a-f]{64}  //' _ci_inputs/sections_manifest/checked.txt | sort)" == \
@@ -529,6 +554,7 @@ jobs:
             _ci_outputs/spec_diff.txt
             _ci_outputs/input_identity.txt
             _ci_outputs/input_sources.tsv
+            _ci_outputs/r_packages.tsv
             _ci_outputs/resource_metrics.txt
             _ci_outputs/session_info.txt
 
