@@ -48,7 +48,9 @@ lists each kind of release that is held:
   package cache. The merge and the comparison, consumer and quality steps keep their
   output in files on the runner (`scripts/ci/quiet_step.sh`). The run log gets only
   statuses, counts and digests; the run summary is a compact table of fixed labels,
-  counts, results and digests (`scripts/ci/compact_summary.sh`); and a failure summary
+  counts, results and digests (`scripts/ci/compact_summary.sh`; for the syphilis build,
+  whose validation report is not a baseline comparison, `scripts/ci/syphilis_summary.sh`);
+  and a failure summary
   names the log and a fixed kind of error, quoting no log text
   (`scripts/summarize_build_failure.sh`). `scripts/ci/publication_plan.sh` decides this
   once per build; a rebuild of a release (`reference_release_tag`) is treated the same
@@ -78,9 +80,12 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   and every `*-latest` alias, only from this repository. An input missing from its host
   is an error. Each build records where every input came from in `input_sources.tsv`.
   The list is tracked: if it is missing, empty or unreadable, no input is read at all
-  (its tags are never taken for new ones). So far it holds the November 5 census build's
-  sections, its November 4 baseline and the published November 5 census. The syphilis
-  and HIV inputs are not listed yet.
+  (its tags are never taken for new ones). So far it holds the inputs and results of the
+  November 5 census build (with its November 4 baseline), the December 2 HIV build, and
+  the December 4 and December 9 syphilis builds (December 9 is the syphilis reference). A
+  build that reads every matching asset of a release (the syphilis build's sections and
+  raw-data archives) needs the pinned and the published names to be the same, both ways;
+  a lookup error is never taken for an absent file.
 - **Reproducing a release.** A build that names `reference_release_tag` must reproduce
   that release completely: `census/compare.R` (the comparison the November 5
   reproduction uses) must exit 0, and `validation/assess_reproduction.R` requires a
@@ -88,7 +93,10 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   difference, every array compared, no changed cell, identical data and every verified
   metadata field equal (`reference_check.json`). The candidate's differences from its
   baseline (for the November 5 census, the known November 4 changes) are reviewed
-  separately and only mark the build as needing review.
+  separately and only mark the build as needing review. The syphilis build has its own
+  workflow; it runs the same check (`scripts/ci/check_reproduction.sh`) with
+  `reference_release_tag`, records its validation against the active spec without
+  deciding on it, and compares its review findings with the reference's.
 - **Private SHIELD check (census).** A private repository can call `manager-build.yml`
   to build from this repository's code at an exact commit (`source_repository`,
   `source_ref`) and keep the candidate as its own private artifact (`retain_candidate`)

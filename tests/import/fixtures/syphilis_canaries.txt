@@ -1,0 +1,6 @@
+CANARY-SYPH-COUNTY
+4815162342
+Fakesburg
+fake_syph_total
+9998887
+syph_canary_source

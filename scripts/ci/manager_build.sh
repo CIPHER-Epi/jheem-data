@@ -104,6 +104,8 @@ fetch_input() {  # <tag> <dir> [asset ...]
     else
       expected=$published
     fi
+    jq -e --arg a "$asset" '[.assets[]?.name] | index($a) != null' <<< "$release" > /dev/null \
+      || { echo "$asset is not published in $tag on $host"; return 1; }
     [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "No digest for $asset in $tag on $host"; return 1; }
     gh release download "$tag" --repo "$host" --pattern "$asset" --dir "$dir" --clobber
     actual=$(sha256sum "$dir/$asset" | cut -d' ' -f1)
@@ -119,6 +121,58 @@ fetch_input() {  # <tag> <dir> [asset ...]
         >> _ci_outputs/input_sources.tsv
     fi
   done
+}
+
+# The names of a release's assets on its host, one per line. Fails, rather than printing
+# nothing, if the release can't be looked up: a lookup error is never an absent asset.
+release_asset_names() {  # <tag>
+  local kind host json
+  read -r kind host < <(input_host "$1") || return 1
+  json=$(gh api "repos/$host/releases/tags/$1" 2>/dev/null) \
+    || { echo "Could not look up $1 on $host (a lookup error, not an absent asset)" >&2; return 1; }
+  jq -r '.assets | if type == "array" then .[].name else error("no asset list") end' <<< "$json" 2>/dev/null \
+    || { echo "The release $1 on $host has no readable asset list" >&2; return 1; }
+}
+
+# Download every asset of a release whose name matches a shell pattern, verifying each (see
+# fetch_input). For a historical release the pinned names (its rows in the list that match)
+# and the published names (its assets on the host that match) must be the same, in both
+# directions: a pinned file missing from the host, or a published one the list doesn't pin,
+# stops the read. So a build that reads "all raw archives" reads exactly the pinned set.
+fetch_matching() {  # <tag> <dir> <pattern>
+  local tag=$1 dir=$2 pattern=$3
+  local kind host name names listed
+  read -r kind host < <(input_host "$tag") || return 1
+  names=$(release_asset_names "$tag") || return 1
+  local available=() pinned=() missing=() unpinned=()
+  while IFS= read -r name; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    [[ -n "$name" && "$name" == $pattern ]] && available+=("$name")
+  done <<< "$names"
+  if [[ "$kind" == historical ]]; then
+    listed=$(historical_rows "$tag" | cut -f1) || return 1
+    while IFS= read -r name; do
+      # shellcheck disable=SC2053
+      [[ -n "$name" && "$name" == $pattern ]] && pinned+=("$name")
+    done <<< "$listed"
+    for name in ${pinned[@]+"${pinned[@]}"}; do
+      grep -qxF -- "$name" <<< "$names" || missing+=("$name")
+    done
+    for name in ${available[@]+"${available[@]}"}; do
+      grep -qxF -- "$name" <<< "$listed" || unpinned+=("$name")
+    done
+    if (( ${#missing[@]} || ${#unpinned[@]} )); then
+      echo "$tag on $host does not publish exactly the assets $HISTORICAL_INPUTS pins for $pattern:"
+      (( ${#missing[@]} )) && echo "  pinned but not published (${#missing[@]}): ${missing[*]}"
+      (( ${#unpinned[@]} )) && echo "  published but not pinned (${#unpinned[@]}): ${unpinned[*]}"
+      return 1
+    fi
+    (( ${#pinned[@]} )) || { echo "$HISTORICAL_INPUTS pins no asset of $tag matching $pattern"; return 1; }
+    fetch_input "$tag" "$dir" "${pinned[@]}"
+  else
+    (( ${#available[@]} )) || { echo "$tag on $host publishes no asset matching $pattern"; return 1; }
+    fetch_input "$tag" "$dir" "${available[@]}"
+  fi
 }
 
 # Download one release asset and verify it (see fetch_input for where it comes from).

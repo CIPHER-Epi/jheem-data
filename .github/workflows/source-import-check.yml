@@ -22,6 +22,9 @@ on:
       - 'scripts/ci/publication_cleared.sh'
       - 'scripts/ci/manager_build.sh'
       - 'scripts/ci/private_retention.sh'
+      - 'scripts/ci/*.sh'
+      - 'scripts/summarize_build_failure.sh'
+      - 'data_processing/syphilis.manager/validation/run_validation.R'
       - '.github/historical-inputs.tsv'
       - 'census/compare.R'
       - 'census/assessment.R'
@@ -125,3 +128,9 @@ jobs:
 
       - name: What a build may publish and show (publication plan)
         run: bash tests/import/test_publication_plan.sh
+
+      - name: The syphilis build's inputs (fabricated releases, stub gh)
+        run: Rscript tests/import/test_syphilis_inputs.R
+
+      - name: The syphilis build from the merge on (fabricated data)
+        run: Rscript tests/import/test_syphilis_workflow.R
