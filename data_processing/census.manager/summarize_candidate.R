@@ -10,8 +10,9 @@
 # result says nothing. Otherwise a build needs review when it removes structure or
 # SHIELD doesn't start with it.
 # A build without application source has neither consumer report: SHIELD is then checked
-# by the application side, and the summary records that check as pending. Until that
-# check is recorded, the build needs review, so promoting it still asks for confirmation.
+# after the build, in the private analysis repository, and the summary says so. That
+# check's result is recorded on the smaller census's release and is required by Promote
+# Census Manager, so a pending check is not a reason for review here.
 # One report without the other is an error.
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 2L) stop("Usage: Rscript summarize_candidate.R <output-directory> <baseline-release>")
@@ -32,7 +33,7 @@ if (consumer.checked && !isTRUE(control$passed)) {
 removes.structure <- !isTRUE(active$passed)
 breaks.consumer <- consumer.checked && !isTRUE(consumer$passed)
 consumer.pending <- !consumer.checked
-needs.review <- removes.structure || breaks.consumer || consumer.pending
+needs.review <- removes.structure || breaks.consumer
 metadata.matches <- unlist(active$reproduction$metadata_matches)
 metadata.differences <- names(metadata.matches)[!metadata.matches]
 MAX.ITEMS <- 50L
@@ -116,8 +117,6 @@ text <- c(
   if (breaks.consumer) c(
     sprintf("**Needs review:** the SHIELD model does not start with this census (%s); it does with %s.",
             consumer$location, baseline.label), "") else NULL,
-  if (consumer.pending) c(
-    "**Needs review:** the SHIELD consumer check has not been run on this build; the application side runs it.", "") else NULL,
   if (needs.review) c("Promoting this build requires confirming these changes are intended.", "") else NULL,
   "Build candidate only: no promoted census or latest alias has changed.",
   paste0("Compared against ", baseline.label, "."), "",
@@ -134,7 +133,7 @@ text <- c(
   if (consumer.checked)
     sprintf("- SHIELD consumer check (%s, with `%s`): %s.", consumer$location, consumer$syphilis$tag,
             if (breaks.consumer) "**failed**" else "passed")
-  else "- SHIELD consumer check: **pending**; it is run by the application side on this candidate.",
+  else "- SHIELD consumer check: run after this build; see the Census Manager release made with this one.",
   "", "## SHIELD consumer check", "",
   if (consumer.checked) c(
     "The SHIELD model is started in recorded mode with this census and the syphilis release",
@@ -143,8 +142,9 @@ text <- c(
     "This build:", "", consumer.lines(consumer), "",
     paste0("Baseline ", baseline.label, ":"), "", consumer.lines(control), "")
   else c(
-    "Not run here: this build has no application source. The application side checks this",
-    "candidate (by its SHA-256 below) and the baseline with SHIELD before it is promoted.", ""),
+    "Not run here: this build has no application source. Once both census files are released,",
+    "the private analysis repository runs SHIELD with each of them. Its result is on the",
+    "Census Manager release made with this one, and promoting needs a pass.", ""),
   "## Structural changes", "",
   if (!length(active$failures) && !length(active$warnings) && !length(active$notices))
     c("No structural changes from the baseline.", "") else NULL,

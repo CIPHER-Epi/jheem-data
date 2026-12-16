@@ -5,24 +5,18 @@ name: Census build
 # published census-manager-v2026.11.05, and differ from census-manager-v2026.11.04
 # exactly as the hosted Nov 5 build recorded. The job summary holds the result
 # (aggregate facts only). Nothing is uploaded, cached, released or promoted.
+# Started by hand only: it builds from real data, so editing a test or a script in a pull
+# request must not start it. The unit tests it also runs are in source-import-check.yml.
 # See census/README.md.
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/census-build.yml'
-      - 'census/**'
-      - 'validation/**'
-      - 'tests/**'
-      - 'scripts/install-r-packages.R'
-      - 'scripts/fetch-census-reference.sh'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: census-build-${{ github.event.pull_request.number || github.ref }}
+  group: census-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

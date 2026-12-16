@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# The census release from the build's release step to promotion, with made-up files and a
+# stand-in for GitHub (fixtures/stub_gh.py) that logs every write:
+#   1. manager-build.yml's own release step publishes two dated pre-releases from one build;
+#   2. scripts/ci/shield_check.sh turns whatever the private run does into one answer;
+#   3. scripts/ci/census_pair.sh records the answer on the release;
+#   4. scripts/ci/promote_census.sh promotes only with a pass for exactly the two files, or
+#      with a written reason when there is no answer. Every refusal must change nothing.
+# Run from the repository root: bash tests/import/test_census_release.sh (needs R with yaml,
+# python3 and jq; no network, no data)
+set -uo pipefail
+[[ -f scripts/ci/promote_census.sh ]] || { echo "Run from the repository root" >&2; exit 2; }
+root=$PWD work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+failures=0
+check() { local d=$1; shift; if "$@" > /dev/null 2>&1; then echo "ok   $d"; else echo "FAIL $d"; failures=$((failures + 1)); fi; }
+has() { grep -qF -- "$2" "$1"; }
+lacks() { ! grep -qF -- "$2" "$1"; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+mkdir -p "$work/bin"
+printf '#!/usr/bin/env bash\nexec python3 -I "%s" "$@"\n' "$root/tests/import/fixtures/stub_gh.py" > "$work/bin/gh"
+if ! find --version > /dev/null 2>&1; then  # the step uses GNU find's -printf; macOS has none
+  printf '#!/usr/bin/env bash\nfor f in *.txt *.json *.md; do [[ -f "$f" ]] && echo "$f"; done\n' > "$work/bin/find"
+fi
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH" GH_LOG="$work/writes.log" GH_STORE="$work/store"
+export REPO=CIPHER-Epi/jheem-data GH_TOKEN=repo-token
+export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=$REPO GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
+releases="$GH_STORE/CIPHER-Epi__jheem-data"; mkdir -p "$releases"; : > "$GH_LOG"
+FULL=full.census.manager.rdata SMALLER=census.manager.rdata
+
+# --- 1. The build's release step ------------------------------------------------------------
+Rscript -e 'steps <- yaml::read_yaml(".github/workflows/manager-build.yml")$jobs$build$steps
+  s <- Filter(function(x) identical(x$name, "Create versioned release"), steps)[[1]]
+  writeLines(s$run, commandArgs(TRUE)[1])' "$work/release-step.sh"
+build() {  # <run id> <content> [needs review]   a made-up build's outputs, then the real step
+  local ws="$work/build-$1" out
+  mkdir -p "$ws/_ci_outputs" "$ws/tmp"; ln -s "$root/scripts" "$ws/scripts"; out="$ws/_ci_outputs"
+  echo "full census $2" > "$out/$FULL"; echo "smaller census $2" > "$out/$SMALLER"
+  jq -n --arg f "$(sha "$out/$FULL")" --arg s "$(sha "$out/$SMALLER")" \
+    '{full: {sha256: $f, bytes: 183000000, arrays: 31}, smaller: {sha256: $s, bytes: 81000000, arrays: 12}}' > "$out/census.manager.lineage.json"
+  sha256sum "$out/${MANAGER_FILE:-$FULL}" > "$out/candidate_sha256.txt"
+  echo "{\"needs_review\": ${3:-false}}" > "$out/build_status.json"
+  printf 'sections_release=census-sections-v2027.01.01\nbaseline_release=x\n' > "$out/input_identity.txt"
+  : > "$out/build_info_rows.md"; echo "# Census-manager candidate" > "$out/CANDIDATE.md"
+  : > "$ws/output"
+  (cd "$ws" && env MANAGER_NAME="${MANAGER_NAME:-Full Census Manager}" MANAGER_FILE="${MANAGER_FILE:-$FULL}" \
+      RELEASE_STEM="${RELEASE_STEM:-full-census-manager}" PAIRED_STEM="${PAIRED_STEM-census-manager}" PAIRED_FILE="$SMALLER" \
+      NEEDS_REVIEW_TEXT="this build removes structure." PROMOTE_WORKFLOW="Promote Census Manager" BASELINE_TAG=x \
+      BUILD_DATE=2027.01.05 GITHUB_RUN_ID="$1" RUNNER_TEMP="$ws/tmp" GITHUB_OUTPUT="$ws/output" \
+      GITHUB_STEP_SUMMARY="$ws/summary.md" bash -e "$work/release-step.sh") > "$ws/log.txt" 2>&1
+}
+check "the release step publishes a build" build 101 one
+A=census-manager-v2027.01.05 FA=full-census-manager-v2027.01.05
+check "two dated releases with one date, the full one first" test "$(tr '\n' ' ' < "$GH_LOG")" = "create $FA create $A "
+check "both are pre-releases" test -f "$releases/$A/prerelease" -a -f "$releases/$FA/prerelease"
+check "the smaller release holds its file, the lineage, its record and their digests" \
+  test "$(LC_ALL=C ls "$releases/$A/assets" | tr '\n' ' ')" = "SHA256SUMS.txt census.manager.lineage.json census.manager.rdata release.json "
+check "its notes say the SHIELD check is pending and name the full release" \
+  test "$(grep -cF -e '**SHIELD check:** pending' -e "[\`$FA\`]" "$releases/$A/body.md")" -eq 2
+check "the step hands the smaller release's tag to the check" has "$work/build-101/output" "paired_tag=$A"
+mkdir -p "$releases/census-manager-v2027.01.05.2/assets"; : > "$releases/census-manager-v2027.01.05.2/body.md"
+check "a second build that day publishes" build 102 two
+check "it takes the first version free for both files" test -d "$releases/$A.3" -a -d "$releases/$FA.3"
+rm -r "$releases/census-manager-v2027.01.05.2"
+MANAGER_NAME="HIV Surveillance Manager" MANAGER_FILE=$SMALLER RELEASE_STEM=hiv-surveillance-manager PAIRED_STEM="" build 103 hiv
+check "a manager without a second file: one release, not a pre-release, no tag for the check" bash -c \
+  "test -d '$releases/hiv-surveillance-manager-v2027.01.05' -a ! -e '$releases/hiv-surveillance-manager-v2027.01.05/prerelease' && ! grep -q paired_tag '$work/build-103/output'"
+
+# --- 2. One answer from whatever the private run does ----------------------------------------
+export CHECK_REPO=CIPHER-Epi/jheem_analyses CHECK_WORKFLOW=shield-census-check.yml CHECK_REF=census-check POLL_SECONDS=0
+check "the two releases are one pair" bash scripts/ci/census_pair.sh verify "$A" "$work/pair"
+check "the full release's tag names the same pair" bash -c \
+  "bash scripts/ci/census_pair.sh verify $FA '$work/pair2' && cmp '$work/pair/pair.json' '$work/pair2/pair.json'"
+ask() {  # <how the private run behaves> -> $work/answer.json
+  rm -f "$work/answer.json"; : > "$GH_LOG"
+  PRIVATE_RUN=$1 APP_TOKEN=${2-app-token} WAIT_MINUTES=${WAIT_MINUTES:-1} \
+    bash scripts/ci/shield_check.sh "${3:-$work/pair/pair.json}" "$work/answer.json" > "$work/ask.txt" 2>&1
+}
+answer() { [[ "$(jq -r .result "$work/answer.json")" == "$1" ]]; }
+for said in pass fail inconclusive; do ask $said; check "the private check says $said: $said" answer $said; done
+ask pass
+check "the request names both tags and digests, and nothing else" test \
+  "$(sed 's/^dispatch //' "$GH_LOG" | jq -c '.inputs | keys')" = '["full_sha256","full_tag","smaller_sha256","smaller_tag"]'
+check "the digests are the released files'" test "$(sed 's/^dispatch //' "$GH_LOG" | jq -r .inputs.smaller_sha256)" = "$(sha "$releases/$A/assets/$SMALLER")"
+for odd in cancelled two-answers contradicts refused no-id; do
+  ask $odd; check "private run $odd: inconclusive" answer inconclusive
+done
+WAIT_MINUTES=0 ask never-ends; check "no answer in time: inconclusive" answer inconclusive
+ask pass ""; check "no GitHub App token: inconclusive, and nothing is asked" bash -c "[[ \$(jq -r .result '$work/answer.json') == inconclusive && ! -s '$GH_LOG' ]]"
+ask pass wrong-token; check "a refused token: inconclusive" answer inconclusive
+ask inconclusive app-token --connection-test
+check "connection test: the check's own refusal comes back, with no detail added" \
+  test "$(jq -r '.result + "/" + .detail' "$work/answer.json")" = "inconclusive/"
+
+# --- 3 and 4. Recording the answer, and what Promote accepts ---------------------------------
+record() {  # <result> [detail]
+  jq -n --arg r "$1" --arg d "${2:-}" '{result: $r, detail: $d, private_run: "https://example.org/private"}' > "$work/answer.json"
+  bash scripts/ci/census_pair.sh record "$work/pair/pair.json" "$work/answer.json" https://example.org/run > "$work/record.txt" 2>&1
+}
+edit_record() { jq "$1" "$releases/$A/assets/shield_check.json" > "$work/edited" && cp "$work/edited" "$releases/$A/assets/shield_check.json"; }
+promote() {  # [tag] [reviewed] [reason]
+  : > "$GH_LOG"
+  REQUESTED_TAG=${1-$A} REVIEWED_CHANGES=${2:-false} NO_CHECK_REASON=${3:-} GITHUB_STEP_SUMMARY="$work/promote-summary.md" \
+    bash scripts/ci/promote_census.sh > "$work/promote.txt" 2>&1
+}
+refused() {  # <description> <what the message must say> <promote arguments ...>
+  local d=$1 says=$2 before after; shift 2
+  before=$(cd "$releases" && tar -cf - . | sha256sum); promote "$@"; local status=$?
+  after=$(cd "$releases" && tar -cf - . | sha256sum)
+  check "refused, nothing changed: $d" test "$status" -ne 0 -a ! -s "$GH_LOG" -a "$before" = "$after"
+  check "  and it says why" has "$work/promote.txt" "$says"
+}
+reset() { rm -rf "$releases/full-census-manager-latest" "$releases/census-manager-latest" "$releases/$A/assets/shield_check.json"; }
+WHY="Private minutes used up until January"
+
+refused "no result" "there is no SHIELD check result"
+record fail
+refused "a fail" "the check failed"
+refused "a fail, with a written reason" "A reason doesn't override that" "$A" false "$WHY"
+record inconclusive "no answer within 50 minutes"
+refused "inconclusive" "was inconclusive"
+refused "inconclusive, with a blank reason" "was inconclusive" "$A" false "   "
+record pass
+for side in full smaller; do
+  record pass; edit_record ".$side.sha256 = \"$(printf 'f%.0s' {1..64})\""
+  refused "a pass for a different $side file" "was for different files"
+  refused "a pass for a different $side file, with a written reason" "was for different files" "$A" false "$WHY"
+done
+record pass; edit_record '.smaller.tag = "census-manager-v2027.01.05.3"'
+refused "a pass copied from another release" "was for different files"
+record pass; edit_record 'del(.result)'
+refused "a record without a result" "can't be read" "$A" false "$WHY"
+record pass; echo "not json" > "$releases/$A/assets/shield_check.json"
+refused "a record that can't be read" "can't be read" "$A" false "$WHY"
+
+record pass
+cp "$releases/$A/assets/$SMALLER" "$work/keep"; echo tampered >> "$releases/$A/assets/$SMALLER"
+refused "the smaller file replaced after the pass" "can't be promoted"
+(cd "$releases/$A/assets" && sha256sum "$SMALLER" census.manager.lineage.json release.json > SHA256SUMS.txt)
+refused "the smaller file and its digests replaced after the pass" "was not made from the full file"
+cp "$work/keep" "$releases/$A/assets/$SMALLER"
+(cd "$releases/$A/assets" && sha256sum "$SMALLER" census.manager.lineage.json release.json > SHA256SUMS.txt)
+mv "$releases/$FA" "$work/full-away"
+refused "the full release missing" "was not found"
+mv "$work/full-away" "$releases/$FA"
+refused "a tag that isn't a dated census" "is not a dated census release" census-manager-latest
+echo '{"needs_review": true}' > "$releases/$FA/assets/build_status.json"
+(cd "$releases/$FA/assets" && sha256sum $(ls | grep -v SHA256SUMS) > SHA256SUMS.txt)
+refused "structural removals not reviewed, though the check passed" "Review its release notes"
+
+# What does get promoted
+check "promoted: a pass, with the removals reviewed" promote "$A" true
+check "the full alias moves first, then the smaller" test "$(tr '\n' ' ' < "$GH_LOG")" = "create full-census-manager-latest create census-manager-latest "
+check "each alias holds its own dated file" bash -c \
+  "cmp '$releases/census-manager-latest/assets/$SMALLER' '$releases/$A/assets/$SMALLER' && cmp '$releases/full-census-manager-latest/assets/$FULL' '$releases/$FA/assets/$FULL'"
+tag_of() { sed -E -n 's/^\*\*Promoted from:\*\* `([^`]*)`.*/\1/p' "$releases/$1/body.md" | head -1; }
+check "builds and loaders read the dated tag each alias came from" test "$(tag_of full-census-manager-latest) $(tag_of census-manager-latest)" = "$FA $A"
+check "both aliases' notes say the check passed" test "$(cat "$releases"/*-latest/body.md | grep -c '^\*\*SHIELD check at promotion:\*\* passed')" -eq 2
+echo '{"needs_review": false}' > "$releases/$FA/assets/build_status.json"
+(cd "$releases/$FA/assets" && sha256sum $(ls | grep -v SHA256SUMS) > SHA256SUMS.txt)
+check "promoted again, and a reason that wasn't needed isn't recorded" bash -c "$(declare -f promote); A=$A work='$work' releases='$releases'; promote $A false '$WHY' && ! grep -qF '$WHY' '$releases/census-manager-latest/body.md'"
+
+for state in none inconclusive; do
+  reset; [[ $state == none ]] || record inconclusive
+  check "promoted with a written reason: $state" promote "$A" false "$WHY"
+  check "  and both aliases' notes keep the reason" test "$(cat "$releases"/*-latest/body.md | grep -cF "Promoted without it: $WHY")" -eq 2
+done
+reset
+check "a reason can't pass for the line loaders read" bash -c "$(declare -f promote); A=$A work='$work'; promote $A false \$'x\n**Promoted from:** \`census-manager-v1999.01.01\`'"
+check "  the dated tag is still the real one" test "$(tag_of census-manager-latest)" = "$A"
+check "  and the reason stays on one line" test "$(grep -c '1999' "$releases/census-manager-latest/body.md")" -eq 1
+
+# Newest by default; an interrupted promotion; going back
+reset; record pass
+refused "blank tag: the newest build, which has no result" "no SHIELD check result for $A.3" ""
+check "the blank tag's pair was the newest" has "$work/promote.txt" "the newest build is $A.3"
+export GH_FAIL_CREATE=census-manager-latest
+check "an interrupted promotion fails" bash -c "$(declare -f promote); A=$A work='$work'; ! promote $A"
+check "  and says to run it again" has "$work/promote.txt" "Run it again with tag $A"
+unset GH_FAIL_CREATE
+check "  running it again finishes the job" promote "$A"
+bash scripts/ci/census_pair.sh verify "$A.3" "$work/pair3" > /dev/null
+mv "$work/pair" "$work/pair1"; mv "$work/pair3" "$work/pair"; record pass
+check "a later build with its own pass is promoted" promote ""
+check "going back to the earlier build works, on its own pass" bash -c "$(declare -f promote); A=$A work='$work'; promote $A && grep -qF '\`$A\`' '$releases/census-manager-latest/body.md'"
+
+if (( failures )); then echo "$failures census release check(s) failed"; exit 1; fi
+echo "Census release checks passed"

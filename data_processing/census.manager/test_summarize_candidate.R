@@ -24,11 +24,15 @@ stopifnot(checked$status == 0, identical(checked$build$consumer_check, "local"),
           isTRUE(checked$build$consumer_check_passed), identical(checked$build$needs_review, FALSE))
 broken <- summarize(active, consumer(TRUE), consumer(FALSE))
 stopifnot(isTRUE(broken$build$needs_review), identical(broken$build$consumer_check_passed, FALSE))
-# No application source: pending, and the build needs review until the application side checks it.
+# No application source: pending. SHIELD is checked after the release, and Promote Census
+# Manager requires that result, so it isn't a reason for review here; removals still are.
 pending <- summarize(active)
 stopifnot(pending$status == 0, identical(pending$build$consumer_check, "pending"),
-          is.null(pending$build$consumer_check_passed), isTRUE(pending$build$needs_review),
-          any(grepl("SHIELD consumer check: \\*\\*pending\\*\\*", pending$text)))
+          is.null(pending$build$consumer_check_passed), identical(pending$build$needs_review, FALSE),
+          any(grepl("SHIELD consumer check: run after this build", pending$text, fixed = TRUE)))
+removes <- summarize(utils::modifyList(active, list(passed = FALSE, n_failed = 1L,
+                                                    failures = list(list(message = "a table is gone")))))
+stopifnot(isTRUE(removes$build$needs_review), any(grepl("**Needs review:** 1 structural check", removes$text, fixed = TRUE)))
 # A failed control still stops the summary; one report alone is an error.
 stopifnot(summarize(active, consumer(FALSE), consumer(TRUE))$status != 0,
           summarize(active, consumer(TRUE))$status != 0)

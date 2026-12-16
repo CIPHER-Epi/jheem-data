@@ -79,7 +79,8 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   - HIV: `hiv-sections-latest`, `data-raw-latest`, the
     `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`; its census
     is the declared `census-manager-v2026.11.05`, a historical input (below)
-  - census: `census-sections-latest` and the `census-manager-latest` baseline
+  - census: `census-sections-latest` and the `full-census-manager-latest` baseline (for the
+    first build here, name `census-manager-v2026.11.05`, a historical input)
 
   None of these exist here yet, so a build with its default inputs stops before
   installing anything (step *Resolve the inputs*). A build can instead name historical
@@ -112,9 +113,11 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   for its application-side check. `scripts/ci/private_retention.sh` refuses unless
   GitHub reports the calling repository private and not this one. This repository's own
   builds keep and publish nothing while `manager-builds` is held.
-- **SHIELD check (census).** SHIELD is application source, so this repository records
-  the check as pending. Each build here therefore needs review, and promoting one
-  requires confirming that the application side has checked it.
+- **SHIELD check (census).** SHIELD is application source, so it runs in the private analysis
+  repository. The census build starts it through a GitHub App and records the answer on the
+  release; Promote Census Manager requires a pass (`.github/workflows/census-shield-check.yml`,
+  `scripts/ci/promote_census.sh`). Until the App's key is in this repository's `shield-check`
+  environment, the answer is always inconclusive.
 - **Application files these scripts source**, which are not in this repository:
   - `ryan.white.data.manager.processing.main.R` sources
     `applications/ryan_white/ryan_white_data_ontology_mappings.R` and

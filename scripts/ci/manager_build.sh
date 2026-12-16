@@ -180,6 +180,31 @@ download_verified() {  # <tag> <asset> <dir>
   fetch_input "$1" "$3" "$2"
 }
 
+# The asset that holds this build's kind of manager in a release: MANAGER_FILE, except that a
+# census release from before there were two files holds the full census as census.manager.rdata.
+manager_asset() {  # <tag>
+  if [[ -n "${PAIRED_STEM:-}" ]]; then census_asset "$1"; else echo "$MANAGER_FILE"; fi
+}
+
+# Download the manager in a release, verified, as <dir>/$MANAGER_FILE.
+fetch_manager() {  # <tag> <dir>
+  local asset
+  asset=$(manager_asset "$1")
+  fetch_input "$1" "$2" "$asset" || return 1
+  [[ "$asset" == "$MANAGER_FILE" ]] || mv "$2/$asset" "$2/$MANAGER_FILE"
+}
+
+# A census build compares full censuses. Since there are two files, census-manager-v* and
+# census-manager-latest are the smaller one, so only the older, listed releases will do.
+require_full_census_input() {  # <tag>
+  [[ -n "${PAIRED_STEM:-}" && "$1" == "$PAIRED_STEM"-* ]] || return 0
+  local kind host
+  read -r kind host < <(input_host "$1") || return 1
+  [[ "$kind" == historical ]] || {
+    echo "$1 is the smaller census. Compare with a full one: full-census-manager-latest or full-census-manager-vYYYY.MM.DD."
+    return 1; }
+}
+
 # The census release a build reads (the HIV build; its config.sh names the declaration file
 # in CENSUS_DECLARATION). A dated census release is census-manager-vYYYY.MM.DD (its asset
 # census.manager.rdata, the full manager in releases made before the switch to the smaller
