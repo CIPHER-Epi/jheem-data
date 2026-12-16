@@ -1,0 +1,15 @@
+# The full census that data preparation reads: the HIV build when its census input is blank
+# (scripts/ci/manager_build.sh), and the local steps with no settings, which are HIV section 1,
+# both HIV merge reads and syphilis section 3 (data_processing/census.manager/full_census_reads.R).
+# One line, either:
+#   full-census-manager-latest       the promoted full census: after each census promotion the
+#                                    next build and the local steps use it, with nothing to
+#                                    change here. Each records the dated release it stood for.
+#   full-census-manager-vYYYY.MM.DD  one dated full census (full.census.manager.rdata)
+#   census-manager-vYYYY.MM.DD       a dated census from before there were two files
+#                                    (census.manager.rdata, then the full one)
+# census-manager-latest is refused: it is the smaller census.
+#
+# The Nov 5 census is named until a census has been promoted in this repository. Right after the
+# first promotion, change the line to full-census-manager-latest, once.
+census-manager-v2026.11.05

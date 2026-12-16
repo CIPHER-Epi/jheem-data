@@ -6,7 +6,7 @@ against published releases. Its first job is to reproduce the hosted build of
 `census-manager-v2026.11.05` (tfojo1/jheem_analyses, commit `e843a223`) from the same
 inputs and environment.
 
-It runs on pull requests that touch the build, and by hand (`workflow_dispatch`). Its
+It is started by hand only (`workflow_dispatch`), since it builds from real data. Its
 token can only read this repository. It does not upload, cache, release or promote
 anything: the candidate is discarded with the runner, and the job summary holds the
 result as aggregate facts (digests, counts, array paths and dimension values, never data

@@ -12,12 +12,18 @@
 # raw-data           data-raw releases (scripts/upload_raw_data.R)
 # manager-deps       dependency bundles (scripts/upload_manager_deps.R,
 #                    .github/create-releases.sh)
-# manager-builds     candidate manager releases, build artifacts, and the data-quality
-#                    detail in build summaries (Build * Manager workflows)
-# manager-promotion  *-manager-latest releases (Promote * Manager workflows)
+# manager-builds     HIV and syphilis: candidate manager releases, build artifacts, and the
+#                    data-quality detail in build summaries (Build * Manager workflows)
+# census-builds      the same for Build Census Manager, and the SHIELD check's result on
+#                    its releases (Census SHIELD Check)
+# manager-promotion  HIV and syphilis: *-manager-latest releases (Promote * Manager)
+# census-promotion   full-census-manager-latest and census-manager-latest (Promote Census
+#                    Manager)
 
 sections
 raw-data
 manager-deps
 manager-builds
+census-builds
 manager-promotion
+census-promotion

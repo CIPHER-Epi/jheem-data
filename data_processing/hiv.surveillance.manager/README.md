@@ -3,10 +3,15 @@
 The section-to-final merge is
 `hiv.surveillance.processing.for.merging/hiv.surveillance.manager.merge.R`.
 Its default paths preserve the existing interactive workflow: load five sections
-from `Q:` and the census manager from `cached/` (the copy that
-`load.data.manager.from.cache("census.manager.rdata")` refreshes from the
-promoted census), then write the local cached result, shared current manager,
-and dated shared archive.
+from `Q:` and the Full Census Manager (both census reads: the release declared in
+`data_processing/census.manager/FULL_CENSUS_RELEASE`, read with the analysis
+checkout's loader next to this one, unless `CENSUS_MANAGER_CACHE_FILE` and
+`CENSUS_MANAGER_SHARED_FILE`, `FULL_CENSUS_MANAGER_FILE` or `FULL_CENSUS_RELEASE`
+is set; the two reads must be the same file; see
+`data_processing/census.manager/full_census_reads.R`), then write the local cached
+result, shared current manager, and dated shared archive. Section 1 reads the same
+declared census (`FULL_CENSUS_MANAGER_FILE` or `FULL_CENSUS_RELEASE` override it),
+not the ordinary `cached/census.manager.rdata`, which may be the smaller census.
 
 An isolated candidate build sets `WRITE_SHARED_OUTPUT=false` and all five
 explicit paths below before sourcing the merge. The candidate mode refuses to
@@ -37,8 +42,26 @@ The **Build HIV Surveillance Manager** workflow
 (`.github/workflows/build-hiv-surveillance-manager.yml`) runs manually. Its inputs
 are the sections release (default `hiv-sections-latest`), the raw-data release
 (`data-raw-latest`; only the county-to-county movement workbooks are used), the
-census release (`census-manager-latest`, the promoted census), and the `jheem2`
-ref (`dev`). `locations` comes from its default branch.
+census release (blank by default), and the `jheem2` ref (`dev`). `locations` comes
+from its default branch.
+
+The census: leave the input blank and the build reads the release declared in
+`data_processing/census.manager/FULL_CENSUS_RELEASE`. Until a census has been promoted in this
+repository, that is `census-manager-v2026.11.05` (read from `tfojo1/jheem_analyses`, as
+`.github/historical-inputs.tsv` lists it). After the first promotion it becomes
+`full-census-manager-latest`, the promoted full census, so each later promotion reaches the next
+HIV build by itself. Or give `full-census-manager-latest`, or a dated
+`full-census-manager-vYYYY.MM.DD` (its `full.census.manager.rdata`) or
+`census-manager-vYYYY.MM.DD` from before there were two files (its `census.manager.rdata`, then
+the full manager), with an optional same-day suffix such as `.2`. `census-manager-latest`, the
+smaller census, is refused before any input is looked up. The census is verified like every
+input and recorded: `census_release` (what was named), `census_exact` (the dated release it
+stood for), `census_release_source` (declared or input) and `census_asset`, with its SHA-256. Before the merge starts, `ci/merge.sh` checks that the file still
+has the verified bytes and is the Full Census Manager with the tables the merge reads, each
+with exactly the dimensions its name lists (the merge reads `year` and `location` by name)
+and the years it needs (`ci/check_census_input.R`); both census reads of the merge then use
+that file. A census that
+is not the Full Census Manager stops the build with that failure category.
 
 Inputs can move; builds are traceable anyway. A `*-latest` sections release must
 name a dated snapshot with an identical `SHA256SUMS.txt`, and all five section

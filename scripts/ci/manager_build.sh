@@ -180,6 +180,85 @@ download_verified() {  # <tag> <asset> <dir>
   fetch_input "$1" "$3" "$2"
 }
 
+# The asset that holds this build's kind of manager in a release: MANAGER_FILE, except that a
+# census release from before there were two files holds the full census as census.manager.rdata.
+manager_asset() {  # <tag>
+  if [[ -n "${PAIRED_STEM:-}" ]]; then census_asset "$1"; else echo "$MANAGER_FILE"; fi
+}
+
+# Download the manager in a release, verified, as <dir>/$MANAGER_FILE.
+fetch_manager() {  # <tag> <dir>
+  local asset
+  asset=$(manager_asset "$1")
+  fetch_input "$1" "$2" "$asset" || return 1
+  [[ "$asset" == "$MANAGER_FILE" ]] || mv "$2/$asset" "$2/$MANAGER_FILE"
+}
+
+# A census build compares full censuses. Since there are two files, census-manager-v* and
+# census-manager-latest are the smaller one, so only the older, listed releases will do.
+require_full_census_input() {  # <tag>
+  [[ -n "${PAIRED_STEM:-}" && "$1" == "$PAIRED_STEM"-* ]] || return 0
+  local kind host
+  read -r kind host < <(input_host "$1") || return 1
+  [[ "$kind" == historical ]] || {
+    echo "$1 is the smaller census. Compare with a full one: full-census-manager-latest or full-census-manager-vYYYY.MM.DD."
+    return 1; }
+}
+
+# The census release a build reads (the HIV build; its config.sh names the declaration file
+# in CENSUS_DECLARATION). A dated census release is census-manager-vYYYY.MM.DD (its asset
+# census.manager.rdata, the full manager in releases made before the switch to the smaller
+# census) or full-census-manager-vYYYY.MM.DD (full.census.manager.rdata), optionally with a
+# same-day suffix (.2). Where a tag is read from is decided as for every input (input_host).
+DATED_CENSUS_TAG='^(full-)?census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
+dated_census_tag() {  # <tag>: succeeds only for a dated census release
+  [[ "$1" =~ $DATED_CENSUS_TAG ]]
+}
+# The promoted full census. It moves when a census is promoted, so a build records the dated
+# release it stood for (exact_census_release). census-manager-latest is the smaller census
+# and is never read by a step that needs the full one.
+FULL_CENSUS_ALIAS=full-census-manager-latest
+
+# The asset a census release is read as.
+census_asset() {  # <dated census tag or full-census-manager-latest>
+  if [[ "$1" == full-* ]]; then echo full.census.manager.rdata; else echo census.manager.rdata; fi
+}
+
+# The one census release a declaration file names: a dated one, or the promoted full census
+# (lines starting with '#' and blank lines ignored). Fails otherwise.
+declared_full_census_release() {  # <file>
+  [[ -f "$1" ]] || { echo "The declared full census release is missing: $1" >&2; return 1; }
+  local tags
+  tags=$(grep -v '^[[:space:]]*#' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d')
+  [[ "$tags" == "$FULL_CENSUS_ALIAS" ]] || dated_census_tag "$tags" || {
+    echo "$1 must name exactly one full census release ($FULL_CENSUS_ALIAS, full-census-manager-vYYYY.MM.DD or census-manager-vYYYY.MM.DD), not: $(echo $tags)" >&2
+    return 1; }
+  echo "$tags"
+}
+
+# The census release a build reads, from its census input and the declaration file. Blank
+# input: the declared release (CENSUS_RELEASE_SOURCE=declared). Otherwise the input itself,
+# which must be a dated census release or full-census-manager-latest
+# (CENSUS_RELEASE_SOURCE=input): census-manager-latest, the smaller census, and anything else
+# are refused. Makes no release lookups. Sets CENSUS_RELEASE and CENSUS_RELEASE_SOURCE; returns 1 with guidance
+# on stderr otherwise.
+select_census_release() {  # <census input, may be empty> <declaration file>
+  local guidance="Leave the census input blank to use the release in $2, or give $FULL_CENSUS_ALIAS or a dated tag (full-census-manager-vYYYY.MM.DD or census-manager-vYYYY.MM.DD)."
+  if [[ -z "$1" ]]; then
+    CENSUS_RELEASE=$(declared_full_census_release "$2") || return 1
+    CENSUS_RELEASE_SOURCE=declared
+  elif [[ "$1" == census-manager-latest ]]; then
+    echo "The census input '$1' is the smaller census, which lacks tables this build reads. $guidance" >&2
+    return 1
+  elif [[ "$1" != "$FULL_CENSUS_ALIAS" ]] && ! dated_census_tag "$1"; then
+    echo "The census input '$1' is not a full census release. $guidance" >&2
+    return 1
+  else
+    CENSUS_RELEASE=$1
+    CENSUS_RELEASE_SOURCE=input
+  fi
+}
+
 # The dated release a *-latest alias names on its "**<label>:**" line ("Promoted from"
 # for managers, "Snapshot" for sections, "Points to" for raw data and dependencies).
 # Any other tag is its own dated release. Prints nothing if the line is missing. Aliases
@@ -188,6 +267,19 @@ dated_release() {  # <tag> <label>
   if [[ "$1" != *latest* ]]; then echo "$1"; return; fi
   gh release view "$1" --repo "$DATA_REPO" --json body -q .body \
     | sed -E -n "s/^\*\*$2:\*\* \`([^\`]*)\`.*/\1/p" | head -1
+}
+
+# The dated release a census choice stands for: itself, or the release full-census-manager-latest
+# was promoted from. Fails if that can't be told; no other census is used instead.
+exact_census_release() {  # <dated census tag or full-census-manager-latest>
+  local exact=$1
+  if [[ "$1" == "$FULL_CENSUS_ALIAS" ]]; then
+    resolve_input "$1" > /dev/null || { echo "$1 was not found on $DATA_REPO, so there is no promoted full census to read" >&2; return 1; }
+    exact=$(dated_release "$1" "Promoted from") || exact=""
+    [[ "$exact" == full-* ]] && dated_census_tag "$exact" || {
+      echo "$1 on $DATA_REPO does not name the dated full census it was promoted from ('$exact')" >&2; return 1; }
+  fi
+  echo "$exact"
 }
 
 # Append to the build's record of its inputs (key=value lines, then file digests).

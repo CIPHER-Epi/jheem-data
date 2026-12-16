@@ -24,15 +24,24 @@ scripts reach into sibling checkouts by relative path, so keep them side by side
   jheem_analyses/   the analysis checkout; its manager loader is used, see below
 ```
 
-Syphilis section 3 (`section3_cached.census.data.R`) loads the promoted census manager
-with the analysis checkout's loader, `../jheem_analyses/commoncode/cache_manager.R`. It
-is used only if `load.data.manager.from.cache()` is not already defined in the session.
-The loader reads `../jheem_analyses/commoncode/data_manager_sources.json`, so the census
-comes from the release that file names (now `census-manager-latest` on
-`tfojo1/jheem_analyses`). It keeps downloaded managers in `../jheem_analyses/cached`, or
-else in `<parent>/../cached`: the same places as when the script ran from
-`jheem_analyses`. Section scripts read and write the NAS under `Q_ROOT` (default `Q:`),
-unchanged.
+The steps that read the census here (HIV section 1, both census reads of the HIV merge,
+and syphilis section 3) read the Full Census Manager, never the ordinary census, which may
+be the smaller one ([`full_census_reads.R`](../data_processing/census.manager/full_census_reads.R)).
+With no settings they read the release declared in
+[`data_processing/census.manager/FULL_CENSUS_RELEASE`](../data_processing/census.manager/FULL_CENSUS_RELEASE)
+(now `census-manager-v2026.11.05`; `full-census-manager-latest` after the first census promotion
+here), with the analysis checkout's loader,
+`../jheem_analyses/commoncode/cache_manager.R` (used only if
+`load.data.manager.from.cache()` is not already defined in the session). The loader reads
+`../jheem_analyses/commoncode/data_manager_sources.json`, which must configure that
+release's asset (`census.manager.rdata`, or `full.census.manager.rdata` for a
+`full-census-manager-*` release, which the analysis repository doesn't configure yet), and
+records the dated release it verified; the step checks it is the one requested, and names it. The loader keeps downloaded managers in
+`../jheem_analyses/cached`, or else in `<parent>/../cached`: the same places as when the
+scripts ran from `jheem_analyses`. `FULL_CENSUS_RELEASE` names another full census release, and
+`FULL_CENSUS_MANAGER_FILE` a full census file, which needs no analysis checkout; setting
+both is an error, and `census-manager-latest`, the smaller census, is refused. Section scripts read and write the NAS
+under `Q_ROOT` (default `Q:`), unchanged.
 
 ## Publication hold
 
@@ -68,9 +77,11 @@ structural spec (`syphilis_manager_spec.json`, structure only).
 
 - **Build inputs.** The builds read their input releases from this repository:
   - syphilis: `syphilis-sections-latest`, `data-raw-latest`, `data-managers-latest`
-  - HIV: `hiv-sections-latest`, `data-raw-latest`, `census-manager-latest`, the
-    `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`
-  - census: `census-sections-latest` and the `census-manager-latest` baseline
+  - HIV: `hiv-sections-latest`, `data-raw-latest`, the
+    `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`; its census
+    is the declared `census-manager-v2026.11.05`, a historical input (below)
+  - census: `census-sections-latest` and the `full-census-manager-latest` baseline (for the
+    first build here, name `census-manager-v2026.11.05`, a historical input)
 
   None of these exist here yet, so a build with its default inputs stops before
   installing anything (step *Resolve the inputs*). A build can instead name historical
@@ -103,9 +114,11 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   for its application-side check. `scripts/ci/private_retention.sh` refuses unless
   GitHub reports the calling repository private and not this one. This repository's own
   builds keep and publish nothing while `manager-builds` is held.
-- **SHIELD check (census).** SHIELD is application source, so this repository records
-  the check as pending. Each build here therefore needs review, and promoting one
-  requires confirming that the application side has checked it.
+- **SHIELD check (census).** SHIELD is application source, so it runs in the private analysis
+  repository. The census build starts it through a GitHub App and records the answer on the
+  release; Promote Census Manager requires a pass (`.github/workflows/census-shield-check.yml`,
+  `scripts/ci/promote_census.sh`). Until the App's key is in this repository's `shield-check`
+  environment, the answer is always inconclusive.
 - **Application files these scripts source**, which are not in this repository:
   - `ryan.white.data.manager.processing.main.R` sources
     `applications/ryan_white/ryan_white_data_ontology_mappings.R` and

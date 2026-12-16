@@ -2,8 +2,11 @@
 # The HIV build's own inputs (data_processing/hiv.surveillance.manager/ci/inputs.sh): the
 # movement archive, the census and the consumer check's syphilis manager. Runs the real
 # script with a stub gh serving fixture releases from two hosts (no network, no data):
-#   - routine defaults: the latest aliases, read from the data repository only; an alias
-#     missing there is an error even when the original host has it (no fallback);
+#   - routine defaults: the latest aliases, read from the data repository only, and a blank
+#     census input: the declared census (a fixture declaration naming the listed Nov 5
+#     census), a historical input read from its original host only; an alias missing from
+#     the data repository is an error even
+#     when the original host has it (no fallback);
 #   - a rebuild: each input by its dated tag, listed historical tags read from their
 #     original host only, and the dated consumer recorded as the Dec 2 build recorded it;
 #   - a consumer tag that is not a syphilis manager release is refused.
@@ -78,17 +81,27 @@ run() {  # <name> <env assignments ...>: the real inputs.sh in a fresh workspace
   local work="$box/work-$name"; mkdir -p "$work/_ci_outputs" "$work/data_processing/hiv.surveillance.manager/ci" "$work/scripts/ci"
   cp "$root/data_processing/hiv.surveillance.manager/ci/inputs.sh" "$work/data_processing/hiv.surveillance.manager/ci/"
   cp "$root/scripts/ci/manager_build.sh" "$work/scripts/ci/"
+  # Fixture declaration: the census before any change (listed below), whatever the repository declares
+  mkdir -p "$work/data_processing/census.manager"
+  echo census-manager-v2026.11.05 > "$work/data_processing/census.manager/FULL_CENSUS_RELEASE"
   : > "$work/_ci_outputs/input_identity.txt"; : > "$work/_ci_outputs/build_info_rows.md"; : > "$box/calls"
   (cd "$work" && env PATH="$box/bin:$PATH" GH_STUB_BOX="$box" REPO="$NEW" DATA_REPO="$NEW" \
-     HISTORICAL_INPUTS="$box/list.tsv" SYPHILIS_CONSUMER_RELEASE= "$@" \
+     HISTORICAL_INPUTS="$box/list.tsv" SYPHILIS_CONSUMER_RELEASE= GITHUB_ENV="$work/github_env" \
+     CENSUS_DECLARATION=data_processing/census.manager/FULL_CENSUS_RELEASE "$@" \
      bash data_processing/hiv.surveillance.manager/ci/inputs.sh) > "$box/out-$name" 2>&1
 }
 hosts() { cut -d' ' -f1 "$box/calls" | sort -u | paste -sd' ' -; }
 identity() { cat "$box/work-$1/_ci_outputs/input_identity.txt"; }
 
-run routine RAW_RELEASE=data-raw-latest CENSUS_RELEASE=census-manager-latest
+run routine RAW_RELEASE=data-raw-latest CENSUS_RELEASE=
 check "routine defaults: inputs.sh succeeds" test $? -eq 0
-check "routine defaults: every input read from $NEW only" test "$(hosts)" == "$NEW"
+check "routine defaults: every input but the declared census read from $NEW only" \
+  test "$(grep -v ' census-manager-v2026.11.05$' "$box/calls" | cut -d' ' -f1 | sort -u)" == "$NEW"
+check "routine defaults: the declared census read from $OLD only" \
+  test "$(grep ' census-manager-v2026.11.05$' "$box/calls" | cut -d' ' -f1 | sort -u)" == "$OLD"
+check "routine defaults: the census recorded as declared" bash -c "
+  grep -qx 'census_release=census-manager-v2026.11.05' '$box/work-routine/_ci_outputs/input_identity.txt' &&
+  grep -qx 'census_release_source=declared' '$box/work-routine/_ci_outputs/input_identity.txt'"
 check "routine defaults: the consumer check uses syphilis-manager-latest's promoted release" \
   grep -qx 'syphilis_consumer_release=syphilis-manager-v2027.01.02' <(identity routine)
 
@@ -105,9 +118,10 @@ check "a rebuild: the consumer's syphilis manager is the dated one" \
 check "a rebuild: the build info names the dated consumer" grep -qF '| **Consumer check syphilis** | `syphilis-manager-v2026.10.30` |' "$box/work-rebuild/_ci_outputs/build_info_rows.md"
 
 rm -rf "$box/hosts/$(slug "$NEW")/syphilis-manager-latest"
-run missing RAW_RELEASE=data-raw-latest CENSUS_RELEASE=census-manager-latest
+run missing RAW_RELEASE=data-raw-latest CENSUS_RELEASE=
 check "an alias missing from $NEW is an error" test $? -ne 0
-check "  and it is never read from $OLD, which has it" bash -c "! grep -q '^$OLD ' '$box/calls'"
+check "  and it is never read from $OLD, which has it (only the declared census is read there)" bash -c \
+  "! grep -v ' census-manager-v2026.11.05$' '$box/calls' | grep -q '^$OLD '"
 
 run unlisted RAW_RELEASE=data-raw-v2026.11.05 CENSUS_RELEASE=census-manager-v2026.11.05 \
   SYPHILIS_CONSUMER_RELEASE=syphilis-manager-v2026.12.04

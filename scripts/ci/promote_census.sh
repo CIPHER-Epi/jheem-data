@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Promote one build's two census files: full-census-manager-latest, then census-manager-latest.
+# Run by the Promote Census Manager workflow after its publication hold step.
+# Environment:
+#   REPO, GH_TOKEN
+#   REQUESTED_TAG     either dated tag of the pair; blank: the newest census-manager-v*
+#   REVIEWED_CHANGES  true: the build's structural removals have been reviewed
+#   NO_CHECK_REASON   why to promote without a SHIELD result (only when there is none)
+# Refuses, before changing anything, unless:
+#   - both releases exist, match their digests and are one build's pair (census_pair.sh);
+#   - the build's structural removals, if any, have been reviewed;
+#   - shield_check.json on the smaller file's release says "pass" for exactly these two
+#     files. With no record, or an "inconclusive" one for these files, a written reason is
+#     accepted instead and kept in both aliases' notes. A "fail", a record for other files
+#     or one that can't be read is never overridden: run the check again, or build again.
+# The full file goes first, so an interrupted promotion never leaves a new smaller census
+# with an older full one. Running it again finishes the job.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+stop() { echo "ERROR: $*"; echo "Nothing was changed."; exit 1; }
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+
+tag="${REQUESTED_TAG//[[:space:]]/}"
+if [[ -z "$tag" ]]; then
+  # The newest by the date in its tag (not when it was published).
+  tag=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' \
+    | grep -E '^census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+  echo "No tag given; the newest build is ${tag:-missing}"
+  [[ -n "$tag" ]] || stop "there is no census-manager-v* release to promote"
+fi
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+bash "$here/census_pair.sh" verify "$tag" "$work/pair" || stop "these releases can't be promoted"
+pair="$work/pair/pair.json"
+full_tag=$(jq -r .full.tag "$pair") smaller_tag=$(jq -r .smaller.tag "$pair")
+
+needs_review=$(jq -r '.needs_review' "$work/pair/full/build_status.json")
+case "$needs_review" in
+  false) ;;
+  true) [[ "${REVIEWED_CHANGES:-}" == true ]] \
+          || stop "$full_tag removes structure the previous census has. Review its release notes, then run this again with the review box ticked." ;;
+  *) stop "build_status.json in $full_tag doesn't say whether it needs review" ;;
+esac
+
+# One line, plain text: it goes into release notes that loaders and builds also read.
+reason=$(printf '%s' "${NO_CHECK_REASON:-}" | tr '\r\n\t' '   ' | tr -d '`*<>[]|' | sed -E 's/ +/ /g; s/^ //; s/ $//' | cut -c1-400)
+record="$work/pair/smaller/shield_check.json"
+if [[ -f "$record" ]]; then
+  result=$(jq -r --slurpfile pair "$pair" '
+    if (.full.tag == $pair[0].full.tag and .full.sha256 == $pair[0].full.sha256 and
+        .smaller.tag == $pair[0].smaller.tag and .smaller.sha256 == $pair[0].smaller.sha256)
+    then .result else "other files" end' "$record" 2> /dev/null) || result="unreadable"
+else
+  result="none"
+fi
+case "$result" in
+  pass)
+    check="passed ([run]($(jq -r '.run_url' "$record")))" ;;
+  none|inconclusive)
+    [[ "$result" == none ]] && said="there is no SHIELD check result for $smaller_tag" || said="the SHIELD check of $smaller_tag was inconclusive"
+    [[ -n "$reason" ]] || stop "$said. Run the Census SHIELD Check workflow with this tag. If it can't be run, give a written reason."
+    check="not passed (${result/none/no result}). Promoted without it: $reason" ;;
+  fail)
+    stop "SHIELD's results differ with $smaller_tag: the check failed. A reason doesn't override that. Build again, or run the check again if it was at fault." ;;
+  "other files")
+    stop "the SHIELD check recorded on $smaller_tag was for different files. Run the Census SHIELD Check workflow again with this tag." ;;
+  *)
+    stop "the SHIELD check record on $smaller_tag can't be read. Run the Census SHIELD Check workflow again with this tag." ;;
+esac
+echo "SHIELD check: $check"
+
+set -E
+trap 'echo "ERROR: the promotion stopped part way. Run it again with tag $smaller_tag to finish it."' ERR
+move_alias() {  # <dated tag> <alias> <directory> <file> <title>
+  local url="https://github.com/$REPO/releases/download/$2/$4" notes
+  notes=$(gh release view "$1" --repo "$REPO" --json body --jq .body)
+  # Builds and loaders read the "Promoted from" line as the version.
+  {
+    echo "## Latest $5"
+    echo
+    echo "**Promoted from:** \`$1\`"
+    echo "**Promoted at:** $(date -u +%Y-%m-%d\ %H:%M\ UTC)"
+    echo "**SHA-256:** \`$(sha256sum "$3/$4" | cut -d' ' -f1)\`"
+    echo "**SHIELD check at promotion:** $check"
+    echo
+    echo "**Stable download URL:**"
+    echo '```'
+    echo "$url"
+    echo '```'
+    echo
+    echo "---"
+    echo
+    echo "$notes"
+  } > "$work/notes.md"
+  gh release delete "$2" --repo "$REPO" --cleanup-tag --yes 2> /dev/null || true
+  gh release create "$2" --repo "$REPO" --title "$5 (Latest)" --notes-file "$work/notes.md" --latest=false "$3"/*
+  echo "Promoted $1 to $2"
+  echo "Promoted \`$1\` to \`$2\`." >> "$summary"
+}
+move_alias "$full_tag" full-census-manager-latest "$work/pair/full" full.census.manager.rdata "Full Census Manager"
+move_alias "$smaller_tag" census-manager-latest "$work/pair/smaller" census.manager.rdata "Census Manager"
+echo "SHIELD check: $check" >> "$summary"

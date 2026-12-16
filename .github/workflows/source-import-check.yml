@@ -17,6 +17,7 @@ on:
       - '.github/workflows/manager-build.yml'
       - '.github/workflows/build-*-manager.yml'
       - '.github/workflows/promote-*-manager.yml'
+      - '.github/workflows/census-*.yml'
       - '.github/workflows/source-import-check.yml'
       - 'scripts/publication_hold.R'
       - 'scripts/ci/publication_cleared.sh'
@@ -26,9 +27,10 @@ on:
       - 'scripts/summarize_build_failure.sh'
       - 'data_processing/syphilis.manager/validation/run_validation.R'
       - '.github/historical-inputs.tsv'
-      - 'census/compare.R'
-      - 'census/assessment.R'
+      - 'census/**'
+      - 'tests/**'
       - 'validation/**'
+      - 'data_processing/census.manager/**'
       - 'scripts/upload_*.R'
   workflow_dispatch:
 
@@ -117,8 +119,14 @@ jobs:
       - name: The build's reference reproduction step (stub gh and comparison)
         run: Rscript tests/import/test_reference_step.R
 
+      - name: The census release, its SHIELD check's answer and promotion (made-up releases)
+        run: bash tests/import/test_census_release.sh
+
       - name: The HIV build's own inputs (stub gh)
         run: bash tests/import/test_hiv_inputs.sh
+
+      - name: The HIV build's census input, from the dispatch to both merge reads (workflow, stub gh)
+        run: Rscript tests/import/test_hiv_census_input.R
 
       - name: Data-bearing output stays in runner-local files (fabricated output)
         run: bash tests/import/test_log_safety.sh

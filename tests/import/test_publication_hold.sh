@@ -149,11 +149,20 @@ check "create-releases.sh with the hold lifted: its write reaches the stub, whic
 # The workflow helper: exit 0 only for an explicitly cleared kind.
 helper() { bash scripts/ci/publication_cleared.sh "$@" 2>/dev/null; }
 check "publication_cleared.sh: every listed kind is held (exit 1)" bash -c '
-  for kind in sections raw-data manager-deps manager-builds manager-promotion; do
+  for kind in sections raw-data manager-deps manager-builds census-builds manager-promotion census-promotion; do
     bash scripts/ci/publication_cleared.sh "$kind" 2>/dev/null; [[ $? -eq 1 ]] || exit 1
   done'
 check "publication_cleared.sh: a readable policy that lists nothing clears (exit 0)" \
   env PUBLICATION_HOLD_FILE="$work/lifted-hold" bash scripts/ci/publication_cleared.sh manager-builds
+# The census can be cleared alone, and clearing the others leaves the census held.
+grep -v '^census-' .github/publication-hold > "$work/census-cleared"
+grep -v '^manager-[bp]' .github/publication-hold > "$work/others-cleared"
+check "publication_cleared.sh: clearing the census clears only the census" bash -c "
+  export PUBLICATION_HOLD_FILE='$work/census-cleared'; h() { bash scripts/ci/publication_cleared.sh \$1 2>/dev/null; }
+  h census-builds && h census-promotion && ! h manager-builds && ! h manager-promotion && ! h sections"
+check "publication_cleared.sh: clearing HIV and syphilis leaves the census held" bash -c "
+  export PUBLICATION_HOLD_FILE='$work/others-cleared'; h() { bash scripts/ci/publication_cleared.sh \$1 2>/dev/null; }
+  h manager-builds && h manager-promotion && ! h census-builds && ! h census-promotion"
 for policy in "${invalid[@]}"; do
   check "publication_cleared.sh: a $(basename "$policy") file holds every kind (exit 2)" bash -c "
     PUBLICATION_HOLD_FILE='$policy' bash scripts/ci/publication_cleared.sh sections 2>/dev/null; [[ \$? -eq 2 ]]"

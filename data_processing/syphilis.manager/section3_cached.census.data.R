@@ -1,10 +1,14 @@
 #Note: This is data being pulled from the Census Manager (not exclusively data from the Census)
 
-#Load the census manager to get population data that is clean and processed
-#This is the promoted census (census-manager-latest); add release.tag = "census-manager-v..." to use another
-# The manager loader is part of the analysis checkout, next to this one (import/README.md)
-if (!exists("load.data.manager.from.cache")) source('../jheem_analyses/commoncode/cache_manager.R')
-census.manager = load.data.manager.from.cache("census.manager.rdata")
+#Load the Full Census Manager to get population data that is clean and processed.
+#The smaller census manager (the promoted census once it is the default) lacks the 2020-2025
+#single-year age tables used below, so this step reads the release declared in
+#data_processing/census.manager/FULL_CENSUS_RELEASE, unless FULL_CENSUS_MANAGER_FILE or
+#FULL_CENSUS_RELEASE is set; a release comes through the analysis checkout's manager loader, next
+#to this one (import/README.md). The census must have every table read below, here and in
+#section3_cached.fertility.data.R, with exactly its dimensions and years (full_census_reads.R).
+source('data_processing/census.manager/full_census_reads.R')
+census.manager = load.full.census.manager(required = SYPHILIS.SECTION3.CENSUS.TABLES)
 
 
 # THESE ARE ONTOLOGY = single.year.age.census ----------------------------------------

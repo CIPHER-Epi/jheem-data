@@ -116,6 +116,21 @@ run aliasdated 'd=$(dated_release census-sections-latest Snapshot) || d=""; [[ -
 [[ $? -eq 0 && "$(hosts)" == "$NEW" ]] && pass "an alias is resolved on the data repository only" \
   || fail "dated_release read $(hosts)"
 
+# The census build compares full censuses: the older single-file releases, or a full one.
+pairs='RELEASE_STEM=full-census-manager MANAGER_FILE=full.census.manager.rdata PAIRED_STEM=census-manager PAIRED_FILE=census.manager.rdata'
+release "$NEW" full-census-manager-v2027.01.01 "" "full.census.manager.rdata=newfull"
+run fullold "$pairs; require_full_census_input census-manager-v2026.11.04 && fetch_manager census-manager-v2026.11.04 b && grep -q baseline b/full.census.manager.rdata && [[ ! -e b/census.manager.rdata ]]"
+[[ $? -eq 0 ]] && pass "census build: an older single-file census is read as the full one" || fail "fullold: $(cat "$box/out-fullold")"
+run fullnew "$pairs; require_full_census_input full-census-manager-v2027.01.01 && fetch_manager full-census-manager-v2027.01.01 b && grep -q newfull b/full.census.manager.rdata"
+[[ $? -eq 0 ]] && pass "census build: a full census release is read as it is" || fail "fullnew: $(cat "$box/out-fullnew")"
+for smaller in census-manager-v2027.01.01 census-manager-latest; do
+  run smaller "$pairs; require_full_census_input $smaller"
+  [[ $? -ne 0 ]] && grep -q "is the smaller census" "$box/out-smaller" && pass "census build: $smaller, the smaller census, is refused as the one to compare with" \
+    || fail "smaller census accepted: $smaller"
+done
+run otherm 'MANAGER_FILE=census.manager.rdata; require_full_census_input census-manager-v2027.01.01 && fetch_manager census-manager-v2027.01.01 b && [[ -f b/census.manager.rdata ]]'
+[[ $? -eq 0 ]] && pass "a manager released as one file is read under its own name" || fail "otherm: $(cat "$box/out-otherm")"
+
 run asset 'fetch_input census-sections-v2026.11.05 a provenance.json'
 [[ $? -ne 0 ]] && grep -q "not listed" "$box/out-asset" && pass "an asset of a historical tag that is not listed is refused" \
   || fail "unlisted asset: $(cat "$box/out-asset")"

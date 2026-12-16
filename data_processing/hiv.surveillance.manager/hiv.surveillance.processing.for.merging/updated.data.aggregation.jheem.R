@@ -1,4 +1,9 @@
-census.manager = load.data.manager(Sys.getenv("CENSUS_MANAGER_CACHE_FILE", "../../cached/census.manager.rdata"))
+# The Full Census Manager, checked before use (data_processing/census.manager/full_census_reads.R):
+# CENSUS_MANAGER_CACHE_FILE (as the HIV build sets it), else FULL_CENSUS_MANAGER_FILE or
+# FULL_CENSUS_RELEASE, else the release declared in data_processing/census.manager/FULL_CENSUS_RELEASE.
+source('data_processing/census.manager/full_census_reads.R')
+census.manager = load.full.census.manager(required = HIV.MERGE.CENSUS.TABLES, step.variable = "CENSUS_MANAGER_CACHE_FILE")
+merge.census.sha256 = census.digest(census.manager)
 
 source('data_processing/aggregate_county_to_msa_new.R') #This aggregates county level data to other locations (updated 2026)
 
@@ -112,7 +117,9 @@ put.msa.data.as.new.source.NEW(outcome = 'adult.population',
                                ontology.for.relative.contribution = 'single.year.age.census')
 
 #Deaths county --> MSA
-census.manager = load.data.manager(name="census.manager", file=Sys.getenv("CENSUS_MANAGER_SHARED_FILE", "../../cached/census.manager.rdata"))
+# The same census as the first read (CENSUS_MANAGER_SHARED_FILE, else as above), checked to be the same bytes
+census.manager = load.full.census.manager(required = HIV.MERGE.CENSUS.TABLES, step.variable = "CENSUS_MANAGER_SHARED_FILE")
+require.same.census(merge.census.sha256, census.manager, "The HIV merge's two census reads")
 
 census.deaths.by.county <- as.data.frame.table(census.manager$data$deaths$estimate$census.deaths$census$year__location)%>%
     mutate(outcome = 'deaths',

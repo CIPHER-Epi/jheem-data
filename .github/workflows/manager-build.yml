@@ -3,11 +3,12 @@ name: Manager Build (shared)
 # The section-to-final build that each Build * Manager workflow calls: download and
 # verify the section release and the baseline, merge in an isolated directory, compare
 # with the baseline, run the manager's consumer checks, and (from main only, unless the
-# caller turns publishing off or .github/publication-hold holds 'manager-builds') publish
-# a dated release for review and promotion.
+# caller turns publishing off or .github/publication-hold holds 'manager-builds', or
+# 'census-builds' for the census) publish a dated release for review and promotion.
 #
 # What differs by manager lives in data_processing/<manager_dir>/ci/:
-#   config.sh     names, section files, packages, tag patterns
+#   config.sh     names, section files, packages, tag patterns. A manager released as two
+#                 files (the census) also names the second: PAIRED_STEM and PAIRED_FILE
 #   inputs.sh     inputs beyond the sections and baseline (optional)
 #   merge.sh      the merge itself
 #   consumers.sh  checks that the manager's consumers still work with the candidate
@@ -59,7 +60,7 @@ on:
         default: ''
         type: string
       census_release_tag:
-        description: 'For managers whose inputs.sh uses the census manager'
+        description: 'For managers whose inputs.sh uses the census manager (HIV: blank uses the declared full census release)'
         required: false
         default: ''
         type: string
@@ -108,6 +109,9 @@ on:
       needs_review:
         description: 'Whether the build needs review (build_status.json)'
         value: ${{ jobs.build.outputs.needs_review }}
+      paired_tag:
+        description: 'The second release this build published (the census: census-manager-v*); empty if none'
+        value: ${{ jobs.build.outputs.paired_tag }}
 
 jobs:
   build:
@@ -121,6 +125,7 @@ jobs:
       candidate_sha256: ${{ steps.record.outputs.sha256 }}
       candidate_artifact: ${{ steps.record.outputs.artifact }}
       needs_review: ${{ steps.record.outputs.needs_review }}
+      paired_tag: ${{ steps.release.outputs.paired_tag }}
     env:
       CRAN_SNAPSHOT_DATE: '2026-10-27'
       GH_TOKEN: ${{ github.token }}
@@ -159,25 +164,38 @@ jobs:
             [[ -n "${!name:-}" ]] || { echo "config.sh does not set $name"; exit 1; }
             echo "$name=${!name}" >> "$GITHUB_ENV"
           done
+          # Optional (HIV): the file declaring the census release a blank census input means.
+          if [[ -n "${CENSUS_DECLARATION:-}" ]]; then
+            [[ -f "$CENSUS_DECLARATION" ]] || { echo "config.sh names a missing census declaration: $CENSUS_DECLARATION"; exit 1; }
+            echo "CENSUS_DECLARATION=$CENSUS_DECLARATION" >> "$GITHUB_ENV"
+          fi
+          # Optional (the census): the second file made from the merged manager, and its release.
+          if [[ -n "${PAIRED_STEM:-}" ]]; then
+            [[ -n "${PAIRED_FILE:-}" ]] || { echo "config.sh sets PAIRED_STEM without PAIRED_FILE"; exit 1; }
+            { echo "PAIRED_STEM=$PAIRED_STEM"; echo "PAIRED_FILE=$PAIRED_FILE"; } >> "$GITHUB_ENV"
+          fi
           [[ "$SECTIONS_RELEASE" =~ ^${SECTIONS_STEM}-[a-zA-Z0-9._-]+$ ]]
-          [[ "$BASELINE_TAG" =~ ^${RELEASE_STEM}-[a-zA-Z0-9._-]+$ ]]
-          [[ -z "$REFERENCE_TAG" || "$REFERENCE_TAG" =~ ^${RELEASE_STEM}-v[0-9][0-9.]*$ ]] \
+          [[ "$BASELINE_TAG" =~ ^${RELEASE_STEM}-[a-zA-Z0-9._-]+$ || "$BASELINE_TAG" =~ $BASELINE_PATTERN ]] \
+            || { echo "baseline_release_tag must be a $RELEASE_STEM release"; exit 1; }
+          [[ -z "$REFERENCE_TAG" || "$REFERENCE_TAG" =~ ^${RELEASE_STEM}-v[0-9][0-9.]*$ || "$REFERENCE_TAG" =~ $BASELINE_PATTERN ]] \
             || { echo "reference_release_tag must be a dated $RELEASE_STEM release"; exit 1; }
           # One date for the candidate's labels and its release tag.
           echo "BUILD_DATE=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
 
       - name: Check the publication hold
-        # .github/publication-hold: while 'manager-builds' is held, this build publishes no
-        # release or artifact and keeps the data-quality detail out of the run summary.
+        # .github/publication-hold: while 'manager-builds' is held ('census-builds' for the
+        # census), this build publishes no release or artifact and keeps the data-quality
+        # detail out of the run summary.
         id: hold
         # Only an explicit clearance publishes: a missing or unreadable hold file, or any
         # failure of the check, leaves the build held.
         run: |
-          if bash scripts/ci/publication_cleared.sh manager-builds; then
+          case "$MANAGER_DIR" in census.manager) kind=census-builds ;; *) kind=manager-builds ;; esac
+          if bash scripts/ci/publication_cleared.sh "$kind"; then
             echo "held=false" >> "$GITHUB_OUTPUT"
           else
             echo "held=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Publication hold (manager-builds): no release or artifact is published from this build; see .github/publication-hold"
+            echo "::notice::Publication hold ($kind): no release or artifact is published from this build; see .github/publication-hold"
           fi
 
       - name: Check that the candidate may be kept privately
@@ -205,7 +223,16 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci/manager_build.sh
+          # The census of a manager whose config.sh names CENSUS_DECLARATION (HIV): blank means
+          # the declared release; the smaller census and other tags are refused here, before any lookup.
+          if [[ -n "${CENSUS_DECLARATION:-}" ]]; then
+            select_census_release "$CENSUS_RELEASE" "$CENSUS_DECLARATION" || exit 1
+            echo "Census: $CENSUS_RELEASE ($CENSUS_RELEASE_SOURCE), read as $(census_asset "$CENSUS_RELEASE")"
+          fi
           check_historical_inputs
+          for tag in "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"}; do
+            require_full_census_input "$tag" || exit 1
+          done
           echo "Data repository (non-historical inputs): $DATA_REPO"
           for tag in "$SECTIONS_RELEASE" "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"} \
                      ${RAW_RELEASE:+"$RAW_RELEASE"} ${CENSUS_RELEASE:+"$CENSUS_RELEASE"} \
@@ -331,7 +358,7 @@ jobs:
           # Compare against the promoted manager, or a dated release named directly.
           BASELINE=$(dated_release "$BASELINE_TAG" "Promoted from")
           [[ "$BASELINE" =~ $BASELINE_PATTERN ]] || { echo "Baseline '$BASELINE' is not a $RELEASE_STEM release"; exit 1; }
-          download_verified "$BASELINE_TAG" "$MANAGER_FILE" _ci_inputs/baseline
+          fetch_manager "$BASELINE_TAG" _ci_inputs/baseline
           echo "BASELINE_RELEASE=$BASELINE" >> "$GITHUB_ENV"
 
           {
@@ -457,10 +484,10 @@ jobs:
           set -euo pipefail
           source scripts/ci/manager_build.sh
           rm -f _ci_outputs/reference_report.json _ci_outputs/reference_check.json
-          fetch_input "$REFERENCE_TAG" _ci_inputs/reference "$MANAGER_FILE"
+          fetch_manager "$REFERENCE_TAG" _ci_inputs/reference
           # The digest the reference was verified against (its listed SHA-256 for a
           # historical input, GitHub's published one otherwise).
-          reference_sha=$(awk -F'\t' -v t="$REFERENCE_TAG" -v a="$MANAGER_FILE" \
+          reference_sha=$(awk -F'\t' -v t="$REFERENCE_TAG" -v a="$(manager_asset "$REFERENCE_TAG")" \
             '$1 == t && $2 == a {d = $5} END {print d}' _ci_outputs/input_sources.tsv)
           candidate_sha=$(cut -d' ' -f1 _ci_outputs/candidate_sha256.txt)
           set +e
@@ -571,6 +598,9 @@ jobs:
           echo "needs_review=$(jq -r .needs_review _ci_outputs/candidate.json)" >> "$GITHUB_OUTPUT"
           echo "artifact=$RELEASE_STEM-candidate" >> "$GITHUB_OUTPUT"
           echo "Candidate SHA-256: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "${PAIRED_FILE:-}" ]]; then
+            echo "Made from it, \`$PAIRED_FILE\`: \`$(sha256sum "_ci_outputs/$PAIRED_FILE" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Keep the candidate for the private check
         # Only after the check above found this a private repository other than the source.
@@ -624,21 +654,22 @@ jobs:
           compression-level: 0
 
       - name: Create versioned release
+        id: release
         # Runs from other branches are checks only and never publish; nor does any run
         # while 'manager-builds' is held (.github/publication-hold), nor a rebuild of an
         # existing release (reference_release_tag), which is a check, not a new release.
         if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
         run: |
           set -euo pipefail
-          VERSION_TAG="$RELEASE_STEM-v$BUILD_DATE"
-          # Append sequence number if tag already exists (multiple builds in a day)
-          if gh release view "$VERSION_TAG" --repo "$REPO" &>/dev/null; then
-            SEQ=2
-            while gh release view "${VERSION_TAG}.${SEQ}" --repo "$REPO" &>/dev/null; do
-              SEQ=$((SEQ + 1))
-            done
-            VERSION_TAG="${VERSION_TAG}.${SEQ}"
-          fi
+          # Append sequence number if the tag already exists (multiple builds in a day). A
+          # manager released as two files takes the first version free for both.
+          tag_taken() {  # <version>
+            gh release view "$RELEASE_STEM-v$1" --repo "$REPO" &>/dev/null && return 0
+            [[ -n "${PAIRED_STEM:-}" ]] && gh release view "$PAIRED_STEM-v$1" --repo "$REPO" &>/dev/null
+          }
+          VERSION=$BUILD_DATE SEQ=2
+          while tag_taken "$VERSION"; do VERSION="$BUILD_DATE.$SEQ"; SEQ=$((SEQ + 1)); done
+          VERSION_TAG="$RELEASE_STEM-v$VERSION"
 
           NEEDS_REVIEW=$(jq -r '.needs_review' _ci_outputs/build_status.json)
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -694,7 +725,8 @@ jobs:
           } > _release/RELEASE_NOTES.md
 
           PRERELEASE=()
-          [[ "$NEEDS_REVIEW" == "true" ]] && PRERELEASE=(--prerelease)
+          # The census is a pre-release until it is promoted: its SHIELD check comes after this.
+          [[ "$NEEDS_REVIEW" == "true" || -n "${PAIRED_STEM:-}" ]] && PRERELEASE=(--prerelease)
           gh release create "$VERSION_TAG" \
             --repo "$REPO" \
             --target "$GITHUB_SHA" \
@@ -706,3 +738,8 @@ jobs:
             _release/validation-evidence.tar.gz _release/SHA256SUMS.txt
           echo "Published release: $VERSION_TAG"
           echo "Published release: \`$VERSION_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "${PAIRED_STEM:-}" ]]; then
+            bash scripts/ci/census_pair.sh publish-smaller "$VERSION" _ci_outputs "$RUN_URL"
+            echo "Published release: \`$PAIRED_STEM-v$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "paired_tag=$PAIRED_STEM-v$VERSION" >> "$GITHUB_OUTPUT"
+          fi

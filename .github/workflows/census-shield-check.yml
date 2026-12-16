@@ -1,0 +1,123 @@
+name: Census SHIELD Check
+run-name: "Census SHIELD check: ${{ inputs.release_tag || 'connection test' }}"
+
+# Asks the private analysis repository to check one build's two census files with SHIELD,
+# waits, and records the answer (pass, fail or inconclusive, with both files' digests) as
+# shield_check.json on the smaller file's release. Promote Census Manager needs a pass for
+# exactly those two files. SHIELD, its logs and its results stay in the private repository.
+#
+# Build Census Manager calls this once its two releases exist. Start it by hand, with the
+# dated tag, to check a release again after an inconclusive answer.
+#
+# It connects through a GitHub App installed only on the private repository, with one
+# permission (Actions, read and write). The App's key is a secret of this repository's
+# 'shield-check' environment, which only runs from main can use. Without it the answer is
+# inconclusive. Run with 'connection_test' to try the connection: the private side refuses
+# that request in its first step, so it uses no data, and nothing is recorded.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Dated census release to check, e.g. census-manager-v2027.01.05'
+        required: false
+        default: ''
+        type: string
+      connection_test:
+        description: 'Only test the connection to the private repository (no release needed)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check with SHIELD
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: shield-check
+    permissions:
+      contents: write
+    env:
+      REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      CONNECTION_TEST: ${{ inputs.connection_test || false }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check the publication hold
+        # The result is written on a release, so 'census-builds' covers it. Only an explicit
+        # clearance continues, except for a connection test, which writes nothing.
+        id: hold
+        run: |
+          if bash scripts/ci/publication_cleared.sh census-builds; then
+            echo "held=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            [[ "$CONNECTION_TEST" == true ]] || { echo "::error::Publication hold (census-builds): no census release here can be checked yet; see .github/publication-hold"; exit 1; }
+          fi
+
+      - name: Check that the two releases are one build's pair
+        if: env.CONNECTION_TEST != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/census_pair.sh verify "$RELEASE_TAG" "$RUNNER_TEMP/pair"
+
+      - name: Get a one-hour token from the GitHub App
+        # Missing settings or a refused key leave no token, and so an inconclusive answer.
+        id: app
+        if: vars.SHIELD_CHECK_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SHIELD_CHECK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SHIELD_CHECK_APP_KEY }}
+          owner: CIPHER-Epi
+          repositories: jheem_analyses
+          permission-actions: write
+
+      - name: Start the private check and wait for its answer
+        id: check
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          CHECK_REPO: CIPHER-Epi/jheem_analyses
+          CHECK_WORKFLOW: shield-census-check.yml
+          # The private repository's default branch until the team moves there; then master.
+          CHECK_REF: census-check
+        run: |
+          set -euo pipefail
+          what="$RUNNER_TEMP/pair/pair.json"; [[ "$CONNECTION_TEST" == true ]] && what=--connection-test
+          bash scripts/ci/shield_check.sh "$what" "$RUNNER_TEMP/answer.json"
+          result=$(jq -r .result "$RUNNER_TEMP/answer.json"); detail=$(jq -r .detail "$RUNNER_TEMP/answer.json")
+          { echo "result=$result"; echo "detail=$detail"; } >> "$GITHUB_OUTPUT"
+          echo "**SHIELD check: $result**${detail:+ ($detail)}. [Private run]($(jq -r .private_run "$RUNNER_TEMP/answer.json"))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the answer on the release
+        if: steps.hold.outputs.held == 'false' && env.CONNECTION_TEST != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/census_pair.sh record "$RUNNER_TEMP/pair/pair.json" "$RUNNER_TEMP/answer.json" "$RUN_URL"
+
+      - name: Show anything but the expected answer as a failed run
+        env:
+          RESULT: ${{ steps.check.outputs.result }}
+          DETAIL: ${{ steps.check.outputs.detail }}
+        run: |
+          if [[ "$CONNECTION_TEST" == true ]]; then
+            # The private check itself said inconclusive: the request arrived and the answer came back.
+            [[ "$RESULT" == inconclusive && -z "$DETAIL" ]] || { echo "The connection does not work: $RESULT ${DETAIL}"; exit 1; }
+            echo "The connection works" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            [[ "$RESULT" == pass ]] || { echo "Not passed: $RESULT ${DETAIL}"; exit 1; }
+          fi

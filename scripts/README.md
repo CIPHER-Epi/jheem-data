@@ -177,11 +177,13 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    ```
 
    The inputs work like the syphilis build: sections (default `hiv-sections-latest`),
-   raw data (`data-raw-latest`), the census (`census-manager-latest`, the promoted
-   census), the manager to compare against (`hiv-surveillance-manager-latest`), the
-   syphilis manager for the consumer check (`syphilis-manager-latest`), and the jheem2
-   ref (`dev`). Change any of them to build from a specific release or branch. Whatever
-   you choose, the release notes record the exact version and SHA-256 of every input.
+   raw data (`data-raw-latest`), the census (blank: the release declared in
+   `data_processing/census.manager/FULL_CENSUS_RELEASE`; or `full-census-manager-latest` or a
+   dated full census, never `census-manager-latest`, the smaller one), the manager to compare against
+   (`hiv-surveillance-manager-latest`), the syphilis manager for the consumer check
+   (`syphilis-manager-latest`), and the jheem2 ref (`dev`). Change any of them to build
+   from a specific release or branch. Whatever you choose, the release notes record the
+   exact version and SHA-256 of every input.
 
    To rebuild an existing release, give each of its recorded inputs by its dated tag and
    the release as `reference_release_tag`: the build must then reproduce it exactly, and
@@ -279,45 +281,66 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
    gh workflow run "Build Census Manager" --repo CIPHER-Epi/jheem-data
    ```
 
-   The inputs are the sections (default `census-sections-latest`), the census to compare
-   against (default `census-manager-latest`, the promoted one), and the jheem2 ref (`dev`).
-   A successful build publishes a release like `census-manager-v2026.10.23`. Its notes show:
+   The inputs are the sections (default `census-sections-latest`), the full census to compare
+   against (default `full-census-manager-latest`, the promoted one), and the jheem2 ref (`dev`).
+   A successful build makes both census files and publishes two pre-releases with the same date:
+
+   | Release | File | For |
+   |---|---|---|
+   | `full-census-manager-v2027.01.05` | `full.census.manager.rdata` | Preparing the HIV and syphilis data, and anyone who needs a table the smaller file leaves out |
+   | `census-manager-v2027.01.05` | `census.manager.rdata` | The models |
+
+   The smaller file is made from the full one in the same build. What it leaves out is listed at
+   the top of `data_processing/census.manager/census.manager.products.R`. The full release's
+   notes show:
 
    - **Structural changes** compared with the promoted census: every removed or added
-     outcome, source, ontology, stratification, or dimension value.
+     outcome, source, ontology, stratification, or dimension value. If the build removes
+     something, the release is marked **Needs review**.
    - **Value changes**: each array whose values changed, with the number of changed cells.
-   - **SHIELD check**: **pending**. SHIELD is application source, so this repository
-     does not run it. The application side checks the candidate (by its SHA-256) and the
-     promoted census with SHIELD before it is promoted, and the release records the check
-     as pending until then.
    - **Data quality report**: the same missing-value and dimension checks as the other
      builds. Accepted issues can be listed in `data_processing/census.manager/known_issues.json`.
 
-   If the build removes something the promoted census has, or SHIELD doesn't start with it
-   (or hasn't been checked with it yet, as for every build here), the release is marked
-   **Needs review** and listed as a pre-release. Runs from branches other than `main`
-   check everything but don't publish.
+   Runs from branches other than `main` check everything but don't publish.
 
-4. **Promote:** after reviewing the notes,
+4. **Wait for the SHIELD check.** The build starts it by itself. It runs SHIELD with both files
+   in the private analysis repository (about 15 minutes) and writes the answer on the
+   `census-manager-v*` release:
+
+   - **pass**: SHIELD read the same census data and gave the same results with either file.
+   - **fail**: it didn't. Don't promote this build.
+   - **inconclusive**: no answer, for example because SHIELD didn't run with the current census
+     either. Start the check again:
+
+     ```bash
+     gh workflow run "Census SHIELD Check" --repo CIPHER-Epi/jheem-data \
+       -f release_tag=census-manager-v2027.01.05
+     ```
+
+5. **Promote:** after reading both releases' notes,
 
    ```bash
-   gh workflow run "Promote Census Manager" \
-     --repo CIPHER-Epi/jheem-data \
-     -f release_tag=census-manager-v2026.10.23
+   gh workflow run "Promote Census Manager" --repo CIPHER-Epi/jheem-data \
+     -f release_tag=census-manager-v2027.01.05
    ```
 
-   This copies the build to `census-manager-latest`. For a **Needs review** build, tick the
-   review box (or add `-f reviewed_changes=true`) once you've confirmed the changes are intended.
-   Leave out `release_tag` to promote the newest build; the run's title and summary name the
-   release it promoted.
+   This copies both files to `full-census-manager-latest` and `census-manager-latest`. Leave out
+   `release_tag` to promote the newest build. Promote refuses, and changes nothing, unless the
+   SHIELD check passed for exactly these two files.
 
-**Promoting publishes the census.** Every census load that names no release gets the promoted
-census, `census-manager-latest`, verified against its SHA-256: ordinary sessions through
-`load.data.manager.from.cache("census.manager.rdata")`, and SHIELD when its line in
-`applications/SHIELD/data_managers.csv` says `unpinned`. The HIV build takes census from a census
-release too (default `census-manager-latest`). There is no OneDrive copy, cached-metadata entry, or
-dependency-bundle copy to update. SHIELD's line can instead name a dated release; to move SHIELD to a
-new census then, change the line to the new dated release.
+   - For a **Needs review** build, tick the review box (or add `-f reviewed_changes=true`) once
+     you've confirmed the removals are intended.
+   - If the check can't give an answer (for example, the private repository's minutes are used
+     up), write why in `no_check_reason`. The reason is kept in the release notes. It isn't
+     accepted after a **fail**.
+   - To go back to an earlier census, promote its tag.
+
+**Promoting publishes the census.** Until the agreed switch, analysts' loads and SHIELD still take
+the census from `tfojo1/jheem_analyses`, so promoting here changes nothing for them. After it, which
+file an ordinary load gets is set in the analysis repository's `commoncode/data_manager_sources.json`.
+The HIV build and the syphilis and HIV section scripts read the full census named in
+`data_processing/census.manager/FULL_CENSUS_RELEASE`. **Right after the first promotion here, change
+its one line to `full-census-manager-latest`.** From then on every promotion reaches them by itself.
 
 More detail on the census build: `data_processing/census.manager/README.md`.
 

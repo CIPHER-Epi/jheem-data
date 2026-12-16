@@ -1,8 +1,10 @@
 # Every step in .github/workflows that publishes (creates, uploads, moves or deletes a
 # release, or uploads an artifact) is under the publication hold:
 #   - in a build, it runs only when the build's hold step (id: hold, kind manager-builds)
-#     says the kind is not held;
-#   - in a promotion, a hold step (kind manager-promotion) that stops the job comes first.
+#     says the kind is not held (census-builds for the census, manager-builds for the others);
+#   - in a promotion, a hold step (kind manager-promotion, or census-promotion for the
+#     census) that stops the job comes first.
+# A step also publishes if a script it runs does (scripts/ci/*.sh, such as promote_census.sh).
 # Also: the build and promote workflows run only when dispatched (or called), and while
 # held a build's run summary leaves out the data-quality detail. Each hold step is also
 # run, in a sandbox, against a held, a cleared, a missing, an empty, a directory and an
@@ -19,11 +21,25 @@ library(yaml)
 gated <- function(step) grepl("steps.hold.outputs.held == 'false'", step[["if"]] %||% "", fixed = TRUE)
 retained <- function(step) grepl("steps.private.outputs.retain == 'true'", step[["if"]] %||% "", fixed = TRUE)
 `%||%` <- function(x, y) if (is.null(x)) y else x
+WRITES <- "gh release (create|upload|delete|edit)"
+publishing.scripts <- Filter(function(f) any(grepl(WRITES, readLines(f))),
+                             list.files("scripts/ci", pattern = "\\.sh$", full.names = TRUE))
 publishes <- function(step) {
   run <- step$run %||% ""
-  grepl("gh release (create|upload|delete|edit)", run) ||
+  # census_pair.sh verify only reads; its other commands write.
+  run <- gsub("scripts/ci/census_pair.sh verify", "", run, fixed = TRUE)
+  grepl(WRITES, run) || any(vapply(publishing.scripts, grepl, NA, x = run, fixed = TRUE)) ||
     grepl("^actions/upload-artifact", step$uses %||% "")
 }
+# The kind each workflow's hold step must ask about. The shared build asks for the census's
+# own kind when it builds the census (CENSUS.KIND, run below for both managers).
+CENSUS.KIND <- 'case "$MANAGER_DIR" in census.manager) kind=census-builds ;; *) kind=manager-builds ;; esac'
+build.kind <- function(name) switch(name,
+  "manager-build.yml" = paste0(CENSUS.KIND, "\nif bash scripts/ci/publication_cleared.sh \"$kind\"; then"),
+  "census-shield-check.yml" = "publication_cleared.sh census-builds",
+  "publication_cleared.sh manager-builds")
+promotion.kind <- function(name)
+  paste("publication_cleared.sh", if (name == "promote-census-manager.yml") "census-promotion" else "manager-promotion")
 open.writes <- c("build-syphilis-manager.yml" = "Auto-update spec")
 
 check.workflows <- function(dir) {
@@ -47,13 +63,13 @@ check.workflows <- function(dir) {
       if (is.null(steps)) next
       step.names <- vapply(steps, function(s) s$name %||% "", "")
       hold.build <- which(vapply(steps, function(s) identical(s$id, "hold") &&
-                                   grepl("publication_cleared.sh manager-builds", s$run %||% "", fixed = TRUE), NA))
+                                   grepl(build.kind(name), s$run %||% "", fixed = TRUE), NA))
       private.check <- which(vapply(steps, function(s) identical(s$id, "private") &&
                                       identical(s[["if"]], "inputs.retain_candidate") &&
                                       identical(trimws(s$run %||% ""),
                                                 'bash scripts/ci/private_retention.sh "$REPO" "$SOURCE_REPOSITORY"'), NA))
       hold.promote <- which(vapply(steps, function(s)
-        grepl("publication_cleared.sh manager-promotion", s$run %||% "", fixed = TRUE) &&
+        grepl(promotion.kind(name), s$run %||% "", fixed = TRUE) &&
           grepl("exit 1", s$run %||% "", fixed = TRUE), NA))
       for (i in seq_along(steps)) {
         step <- steps[[i]]
@@ -70,7 +86,7 @@ check.workflows <- function(dir) {
               !identical(workflow$jobs[[job.name]]$env$REPO, "${{ github.repository }}"))
             fail(name, ": '", step.names[[i]], "' keeps an artifact without the private-retention check before it")
         } else if (!length(hold.build) || hold.build[[1]] > i || !gated(step)) {
-          fail(name, ": '", step.names[[i]], "' publishes without the manager-builds hold")
+          fail(name, ": '", step.names[[i]], "' publishes without its builds hold")
         }
       }
       summary <- Filter(function(s) identical(s$name, "Summarize candidate for review"), steps)
@@ -108,7 +124,7 @@ check.workflows <- function(dir) {
 # Returns "publish" if the step lets publishing go ahead (a build step writes held=false;
 # a promotion step exits 0), "held" if not.
 policies <- c("held", "cleared", "missing", "empty", "directory", "unreadable", "no-helper")
-run.hold.step <- function(script, policy) {
+run.hold.step <- function(script, policy, manager = "hiv.surveillance.manager") {
   box <- tempfile("hold-step-"); dir.create(file.path(box, ".github"), recursive = TRUE)
   if (policy != "no-helper") {
     dir.create(file.path(box, "scripts", "ci"), recursive = TRUE)
@@ -117,6 +133,8 @@ run.hold.step <- function(script, policy) {
   hold <- file.path(box, ".github", "publication-hold")
   switch(policy,
          held = file.copy(".github/publication-hold", hold),
+         "census-cleared" = writeLines(grep("^census-", readLines(".github/publication-hold"), value = TRUE, invert = TRUE), hold),
+         "others-cleared" = writeLines(grep("^manager-[bp]", readLines(".github/publication-hold"), value = TRUE, invert = TRUE), hold),
          cleared = , "no-helper" = writeLines("# every hold lifted (test fixture)", hold),
          missing = NULL,
          empty = file.create(hold),
@@ -127,7 +145,7 @@ run.hold.step <- function(script, policy) {
   output <- file.path(box, "output"); file.create(output)
   status <- withr.env(system2("bash", c("-e", shQuote(step)), stdout = FALSE, stderr = FALSE),
                       GITHUB_OUTPUT = output, GITHUB_STEP_SUMMARY = file.path(box, "summary"),
-                      LATEST_TAG = "example-latest", box = box)
+                      LATEST_TAG = "example-latest", MANAGER_DIR = manager, CONNECTION_TEST = "false", box = box)
   held.line <- readLines(output, warn = FALSE)
   if (any(held.line == "held=true") || any(held.line == "held=false")) {
     if (status == 0L && identical(held.line, "held=false")) "publish" else "held"
@@ -165,9 +183,26 @@ for (file in list.files(".github/workflows", pattern = "\\.ya?ml$", full.names =
 }
 
 result <- check.workflows(".github/workflows")
-if (length(hold.steps) != 5L) result$failures <- c(result$failures,
-  sprintf("found %d workflow hold steps; expected 5", length(hold.steps)))
+if (length(hold.steps) != 6L) result$failures <- c(result$failures,
+  sprintf("found %d workflow hold steps; expected 6", length(hold.steps)))
 result$failures <- c(result$failures, check.hold.steps(hold.steps))
+# The census is cleared alone, and clearing HIV and syphilis leaves the census held.
+census.steps <- list("manager-build.yml" = c("census.manager", "hiv.surveillance.manager"),
+                     "census-shield-check.yml" = c("census.manager", NA), "promote-census-manager.yml" = c("census.manager", NA),
+                     "build-syphilis-manager.yml" = c(NA, "syphilis.manager"),
+                     "promote-hiv-surveillance-manager.yml" = c(NA, "hiv.surveillance.manager"),
+                     "promote-syphilis-manager.yml" = c(NA, "syphilis.manager"))
+stopifnot(setequal(names(census.steps), names(hold.steps)))
+for (name in names(census.steps)) for (is.census in c(TRUE, FALSE)) {
+  manager <- census.steps[[name]][[if (is.census) 1L else 2L]]
+  if (is.na(manager)) next
+  for (policy in c("census-cleared", "others-cleared")) {
+    outcome <- run.hold.step(hold.steps[[name]], policy, manager)
+    expected <- if (is.census == (policy == "census-cleared")) "publish" else "held"
+    if (!identical(outcome, expected)) result$failures <- c(result$failures,
+      sprintf("%s for %s with %s: %s, expected %s", name, manager, policy, outcome, expected))
+  }
+}
 # Negative control: a caller that counts only a listed kind as held, and so takes a read
 # error or a missing helper for clearance, must be caught.
 lenient <- paste('bash scripts/ci/publication_cleared.sh manager-builds || status=$?',
@@ -175,11 +210,12 @@ lenient <- paste('bash scripts/ci/publication_cleared.sh manager-builds || statu
                  'else echo "held=false" >> "$GITHUB_OUTPUT"; fi', sep = "\n")
 if (!length(check.hold.steps(list(lenient = lenient))))
   result$failures <- c(result$failures, "negative control: a caller that treats read errors as clearance was not caught")
-# Build: an artifact, a release and the private caller's candidate (3); syphilis build:
-# two artifacts and a release (3); each promotion: one step that deletes and recreates
-# the latest release (3).
-if (result$checked != 9L) result$failures <- c(result$failures,
-  sprintf("found %d publishing steps; expected 9", result$checked))
+# Build: an artifact, a release (with the census's second one) and the private caller's
+# candidate (3); syphilis build: two artifacts and a release (3); the census SHIELD check:
+# the result recorded on a release (1); each promotion: one step that deletes and recreates
+# the latest release, or both for the census (3).
+if (result$checked != 10L) result$failures <- c(result$failures,
+  sprintf("found %d publishing steps; expected 10", result$checked))
 
 # Negative control: the same workflows with one gate removed must fail.
 control <- tempfile("workflows-"); dir.create(control)
