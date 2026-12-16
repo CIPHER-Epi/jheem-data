@@ -63,6 +63,9 @@ Rscript -e 'library(notapackagecanaryville)' > "$work/missing-package.txt" 2>&1 
 expect_category "$work/missing-package.txt" "A missing R package"
 Rscript -e 'merge_canaryville <- function() stop("cannot allocate vector of size 8675309.7 Mb"); merge_canaryville()' > "$work/memory.txt" 2>&1 || true
 expect_category "$work/memory.txt" "Out of memory"
+Rscript -e 'stop("full.census.manager.rdata is not the Full Census Manager: it lacks the 2020-2025 single-year age tables")' \
+  > "$work/census.txt" 2>&1 || true
+expect_category "$work/census.txt" "The census input is not the Full Census Manager"
 grep -v '^Error' "$work/success/build_log.txt" > "$work/no-error.txt"
 expect_category "$work/no-error.txt" "No R error in the log"
 printf '\tCommand terminated by signal 9\n' > "$work/time.txt"

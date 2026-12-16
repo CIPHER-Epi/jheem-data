@@ -59,7 +59,7 @@ on:
         default: ''
         type: string
       census_release_tag:
-        description: 'For managers whose inputs.sh uses the census manager'
+        description: 'For managers whose inputs.sh uses the census manager (HIV: blank uses the declared full census release)'
         required: false
         default: ''
         type: string
@@ -159,6 +159,11 @@ jobs:
             [[ -n "${!name:-}" ]] || { echo "config.sh does not set $name"; exit 1; }
             echo "$name=${!name}" >> "$GITHUB_ENV"
           done
+          # Optional (HIV): the file declaring the census release a blank census input means.
+          if [[ -n "${CENSUS_DECLARATION:-}" ]]; then
+            [[ -f "$CENSUS_DECLARATION" ]] || { echo "config.sh names a missing census declaration: $CENSUS_DECLARATION"; exit 1; }
+            echo "CENSUS_DECLARATION=$CENSUS_DECLARATION" >> "$GITHUB_ENV"
+          fi
           [[ "$SECTIONS_RELEASE" =~ ^${SECTIONS_STEM}-[a-zA-Z0-9._-]+$ ]]
           [[ "$BASELINE_TAG" =~ ^${RELEASE_STEM}-[a-zA-Z0-9._-]+$ ]]
           [[ -z "$REFERENCE_TAG" || "$REFERENCE_TAG" =~ ^${RELEASE_STEM}-v[0-9][0-9.]*$ ]] \
@@ -205,6 +210,12 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci/manager_build.sh
+          # The census of a manager whose config.sh names CENSUS_DECLARATION (HIV): blank means
+          # the declared release; moving aliases and other tags are refused here, before any lookup.
+          if [[ -n "${CENSUS_DECLARATION:-}" ]]; then
+            select_census_release "$CENSUS_RELEASE" "$CENSUS_DECLARATION" || exit 1
+            echo "Census: $CENSUS_RELEASE ($CENSUS_RELEASE_SOURCE), read as $(census_asset "$CENSUS_RELEASE")"
+          fi
           check_historical_inputs
           echo "Data repository (non-historical inputs): $DATA_REPO"
           for tag in "$SECTIONS_RELEASE" "$BASELINE_TAG" ${REFERENCE_TAG:+"$REFERENCE_TAG"} \

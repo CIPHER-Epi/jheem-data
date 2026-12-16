@@ -180,6 +180,56 @@ download_verified() {  # <tag> <asset> <dir>
   fetch_input "$1" "$3" "$2"
 }
 
+# The census release a build reads (the HIV build; its config.sh names the declaration file
+# in CENSUS_DECLARATION). A dated census release is census-manager-vYYYY.MM.DD (its asset
+# census.manager.rdata, the full manager in releases made before the switch to the smaller
+# census) or full-census-manager-vYYYY.MM.DD (full.census.manager.rdata), optionally with a
+# same-day suffix (.2). Where a tag is read from is decided as for every input (input_host).
+DATED_CENSUS_TAG='^(full-)?census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
+dated_census_tag() {  # <tag>: succeeds only for a dated census release
+  [[ "$1" =~ $DATED_CENSUS_TAG ]]
+}
+
+# The asset a dated census release is read as.
+census_asset() {  # <dated census tag>
+  if [[ "$1" == full-* ]]; then echo full.census.manager.rdata; else echo census.manager.rdata; fi
+}
+
+# The one dated census release a declaration file names (lines starting with '#' and blank
+# lines ignored). Fails otherwise.
+declared_full_census_release() {  # <file>
+  [[ -f "$1" ]] || { echo "The declared full census release is missing: $1" >&2; return 1; }
+  local tags
+  tags=$(grep -v '^[[:space:]]*#' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d')
+  dated_census_tag "$tags" || {
+    echo "$1 must name exactly one dated census release (census-manager-vYYYY.MM.DD or full-census-manager-vYYYY.MM.DD), not: $(echo $tags)" >&2
+    return 1; }
+  echo "$tags"
+}
+
+# The census release a build reads, from its census input and the declaration file. Blank
+# input: the declared release (CENSUS_RELEASE_SOURCE=declared). Otherwise the input itself,
+# which must be a dated census release (CENSUS_RELEASE_SOURCE=input): moving aliases such as
+# census-manager-latest and full-census-manager-latest, and anything else, are refused. Makes
+# no release lookups. Sets CENSUS_RELEASE and CENSUS_RELEASE_SOURCE; returns 1 with guidance
+# on stderr otherwise.
+select_census_release() {  # <census input, may be empty> <declaration file>
+  local guidance="Leave the census input blank to use the release in $2, or give a dated tag (census-manager-vYYYY.MM.DD or full-census-manager-vYYYY.MM.DD)."
+  if [[ -z "$1" ]]; then
+    CENSUS_RELEASE=$(declared_full_census_release "$2") || return 1
+    CENSUS_RELEASE_SOURCE=declared
+  elif [[ "$1" == *-latest ]]; then
+    echo "The census input '$1' is a moving alias: it can name a different census on each run, and after the switch census-manager-latest is the smaller census. $guidance" >&2
+    return 1
+  elif ! dated_census_tag "$1"; then
+    echo "The census input '$1' is not a dated census release. $guidance" >&2
+    return 1
+  else
+    CENSUS_RELEASE=$1
+    CENSUS_RELEASE_SOURCE=input
+  fi
+}
+
 # The dated release a *-latest alias names on its "**<label>:**" line ("Promoted from"
 # for managers, "Snapshot" for sections, "Points to" for raw data and dependencies).
 # Any other tag is its own dated release. Prints nothing if the line is missing. Aliases

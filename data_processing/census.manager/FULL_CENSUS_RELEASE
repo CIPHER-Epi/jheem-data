@@ -1,0 +1,13 @@
+# The census release the HIV build reads (both census reads of the HIV merge) when its census
+# input is blank, read by scripts/ci/manager_build.sh (declared_full_census_release); and the
+# release the local census reads use with no settings (HIV section 1, both HIV merge reads and
+# syphilis section 3), read by data_processing/census.manager/full_census_reads.R.
+# One dated tag (optionally with a same-day suffix such as .2):
+#   census-manager-vYYYY.MM.DD       census.manager.rdata (the full manager in releases
+#                                    made before the switch to the smaller census)
+#   full-census-manager-vYYYY.MM.DD  full.census.manager.rdata (the Full Census Manager)
+# The tag is read from the repository .github/historical-inputs.tsv names for it (with the
+# SHA-256 listed there), or else from the build's data repository. Change it only in a reviewed
+# commit that names the target release and its verified SHA-256. A build can name another
+# dated census release in its census input instead; -latest aliases are refused.
+census-manager-v2026.11.05

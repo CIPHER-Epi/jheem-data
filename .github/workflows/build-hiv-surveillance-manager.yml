@@ -9,7 +9,8 @@ name: Build HIV Surveillance Manager
 # manager too) and the release as reference_release_tag: the build then must reproduce
 # it, and publishes nothing (no release, artifact or package cache; a compact summary).
 # Dated tags from tfojo1/jheem_analyses are read from there
-# only if .github/historical-inputs.tsv lists them.
+# only if .github/historical-inputs.tsv lists them. The census input is blank by default: the
+# build then reads the release data_processing/census.manager/FULL_CENSUS_RELEASE declares.
 
 on:
   workflow_dispatch:
@@ -25,9 +26,9 @@ on:
         default: 'data-raw-latest'
         type: string
       census_release_tag:
-        description: 'Release tag for the census manager'
-        required: true
-        default: 'census-manager-latest'
+        description: 'Census release: leave blank for the release in data_processing/census.manager/FULL_CENSUS_RELEASE, or give a dated census-manager-vYYYY.MM.DD or full-census-manager-vYYYY.MM.DD (-latest aliases are refused)'
+        required: false
+        default: ''
         type: string
       jheem2_ref:
         description: 'jheem2 branch, tag, or commit to use'
@@ -67,6 +68,6 @@ jobs:
       baseline_release_tag: ${{ inputs.baseline_release_tag || 'hiv-surveillance-manager-latest' }}
       jheem2_ref: ${{ inputs.jheem2_ref || 'dev' }}
       raw_data_release_tag: ${{ inputs.raw_data_release_tag || 'data-raw-latest' }}
-      census_release_tag: ${{ inputs.census_release_tag || 'census-manager-latest' }}
+      census_release_tag: ${{ inputs.census_release_tag }}
       syphilis_release_tag: ${{ inputs.syphilis_release_tag || 'syphilis-manager-latest' }}
       reference_release_tag: ${{ inputs.reference_release_tag }}

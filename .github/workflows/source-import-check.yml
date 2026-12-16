@@ -120,6 +120,9 @@ jobs:
       - name: The HIV build's own inputs (stub gh)
         run: bash tests/import/test_hiv_inputs.sh
 
+      - name: The HIV build's census input, from the dispatch to both merge reads (workflow, stub gh)
+        run: Rscript tests/import/test_hiv_census_input.R
+
       - name: Data-bearing output stays in runner-local files (fabricated output)
         run: bash tests/import/test_log_safety.sh
 

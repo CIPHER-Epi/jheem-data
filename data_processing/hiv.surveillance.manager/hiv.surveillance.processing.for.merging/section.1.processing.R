@@ -223,7 +223,11 @@ source('data_processing/hiv.surveillance.manager/national.immigration.R')#this c
 surveillance.manager=data.manager
 
 #Adult Population:
-census.manager = load.data.manager("../../cached/census.manager.rdata")
+#(The Full Census Manager, checked before use: the release declared in data_processing/census.manager/
+#FULL_CENSUS_RELEASE, unless FULL_CENSUS_MANAGER_FILE or FULL_CENSUS_RELEASE is set. Not the ordinary
+#cached census.manager.rdata, which may be the smaller census. See full_census_reads.R.)
+source('data_processing/census.manager/full_census_reads.R')
+census.manager = load.full.census.manager(required = HIV.SECTION1.CENSUS.TABLES)
 
  source('data_processing/put_msa_data_without_estimation_script.R') #Creates adult.population for single year ages
  source('data_processing/hiv.surveillance.manager/adult.population.00.25.R') #creates adult population for 2010-2023, stratified data

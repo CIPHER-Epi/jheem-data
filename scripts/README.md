@@ -177,11 +177,13 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    ```
 
    The inputs work like the syphilis build: sections (default `hiv-sections-latest`),
-   raw data (`data-raw-latest`), the census (`census-manager-latest`, the promoted
-   census), the manager to compare against (`hiv-surveillance-manager-latest`), the
-   syphilis manager for the consumer check (`syphilis-manager-latest`), and the jheem2
-   ref (`dev`). Change any of them to build from a specific release or branch. Whatever
-   you choose, the release notes record the exact version and SHA-256 of every input.
+   raw data (`data-raw-latest`), the census (blank: the release declared in
+   `data_processing/census.manager/FULL_CENSUS_RELEASE`; or a dated `census-manager-v*` or
+   `full-census-manager-v*`, never a `-latest` alias), the manager to compare against
+   (`hiv-surveillance-manager-latest`), the syphilis manager for the consumer check
+   (`syphilis-manager-latest`), and the jheem2 ref (`dev`). Change any of them to build
+   from a specific release or branch. Whatever you choose, the release notes record the
+   exact version and SHA-256 of every input.
 
    To rebuild an existing release, give each of its recorded inputs by its dated tag and
    the release as `reference_release_tag`: the build must then reproduce it exactly, and

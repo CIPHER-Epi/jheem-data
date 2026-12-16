@@ -13,7 +13,9 @@
 #     uploads its evidence, saves its package cache and releases; a reference rebuild does
 #     none of these (a private caller keeps its candidate through its own step, and may
 #     cache packages); held, nothing is uploaded, cached or released;
-#   - Build HIV Surveillance Manager keeps its defaults and passes the dated inputs on.
+#   - Build HIV Surveillance Manager keeps its defaults and passes the dated inputs on; its
+#     census input is blank by default (the declared census) and, like every input blank by
+#     default, passed on exactly as given (no alias put in its place).
 # Negative controls: copies with one of these undone must fail.
 # Run from the repository root: Rscript tests/import/test_workflow_logging.R
 library(yaml)
@@ -144,7 +146,7 @@ check_hiv <- function(file) {
   inputs <- (w[["on"]] %||% w[["TRUE"]])$workflow_dispatch$inputs
   with <- w$jobs$build$with
   defaults <- c(sections_release_tag = "hiv-sections-latest", raw_data_release_tag = "data-raw-latest",
-                census_release_tag = "census-manager-latest", jheem2_ref = "dev",
+                census_release_tag = "", jheem2_ref = "dev",
                 baseline_release_tag = "hiv-surveillance-manager-latest",
                 syphilis_release_tag = "syphilis-manager-latest", reference_release_tag = "")
   for (k in names(defaults)) {
@@ -152,7 +154,8 @@ check_hiv <- function(file) {
       failures <- c(failures, sprintf("input %s: default is not '%s'", k, defaults[[k]]))
     passed <- with[[k]] %||% ""
     if (!grepl(paste0("inputs.", k), passed, fixed = TRUE) ||
-        (nzchar(defaults[[k]]) && !grepl(defaults[[k]], passed, fixed = TRUE)))
+        (nzchar(defaults[[k]]) && !grepl(defaults[[k]], passed, fixed = TRUE)) ||
+        (!nzchar(defaults[[k]]) && !identical(passed, paste0("${{ inputs.", k, " }}"))))
       failures <- c(failures, sprintf("%s is not passed to manager-build.yml with its default", k))
   }
   failures
@@ -183,7 +186,17 @@ for (name in names(controls))
 hiv <- mutate("default: 'syphilis-manager-latest'", "default: 'syphilis-manager-v2026.10.30'",
               ".github/workflows/build-hiv-surveillance-manager.yml")
 if (!length(check_hiv(hiv))) failures <- c(failures, "negative control not caught: a dated consumer default")
+# (A control that can't be built, because the workflow no longer has the line it changes, is a failure.)
+hiv.controls <- lapply(list(
+  "the census alias put in place of a blank census input" =
+    c("census_release_tag: ${{ inputs.census_release_tag }}",
+      "census_release_tag: ${{ inputs.census_release_tag || 'census-manager-latest' }}"),
+  "the census alias as the census input's default" = c("default: ''", "default: 'census-manager-latest'")),
+  function(m) tryCatch(mutate(m[[1]], m[[2]], ".github/workflows/build-hiv-surveillance-manager.yml"), error = function(e) NA))
+for (name in names(hiv.controls))
+  if (is.na(hiv.controls[[name]]) || !length(check_hiv(hiv.controls[[name]])))
+    failures <- c(failures, paste("negative control not caught:", name))
 
 if (length(failures)) { cat(paste0("FAIL ", failures, "\n"), sep = ""); quit(save = "no", status = 1L) }
 cat(sprintf("Workflow logging checks passed (%d data-bearing commands quiet; %d negative controls caught)\n",
-            length(DATA_COMMANDS), length(controls) + 1L))
+            length(DATA_COMMANDS), length(controls) + 1L + length(hiv.controls)))

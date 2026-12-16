@@ -8,7 +8,8 @@
 # they stay on the runner. The summary gives fixed fields only: which of the given logs was
 # written last (the failing step's, when that step writes one), its length and the line of
 # the R error that stopped it, and a fixed troubleshooting category for that error (a
-# missing package, file, function or object; memory; an argument; another error). With
+# missing package, file, function or object; memory; an argument; a census input that is not
+# the Full Census Manager; another error). With
 # TIME_METRICS naming /usr/bin/time's output, a process stopped by a signal is reported by
 # its number.
 #
@@ -74,7 +75,10 @@ category="Another R error"
 advice="Its message is not shown here: it may quote data. Rerun where the full log can be read."
 if [[ -n "$line" ]]; then
   block=$(awk -v e="$line" 'NR >= e { print; if (/^Execution halted/ || NR >= e + 11) exit }' "$newest")
-  if grep -qE 'there is no package called|Missing packages:' <<< "$block"; then
+  if grep -qE 'is not the Full Census Manager|does not have the tables the HIV merge reads' <<< "$block"; then
+    category="The census input is not the Full Census Manager"
+    advice="Leave the census input blank for the declared release, or give a dated full-census-manager release (or a census-manager release made before the switch)."
+  elif grep -qE 'there is no package called|Missing packages:' <<< "$block"; then
     category="A missing R package"; advice="Check R_PACKAGES in the manager's ci/config.sh and the install step."
   elif grep -qE 'cannot allocate vector of size|memory exhausted|vector memory limit' <<< "$block"; then
     category="Out of memory"; advice="Compare the merge's peak memory with the runner's RAM and swap (Report peak memory)."
