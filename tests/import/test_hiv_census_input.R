@@ -25,7 +25,11 @@
 #     census.manager.rdata, and a dated full product from the data repository as
 #     full.census.manager.rdata;
 #   - dated inputs, with or without a same-day suffix, are used as given;
-#   - both -latest aliases and malformed inputs are refused before any release is looked up;
+#   - full-census-manager-latest, declared or given, is read as the dated release it was promoted
+#     from, and both are recorded: once it is declared, promoting a newer census is enough for the
+#     next build to use it. An alias that is missing or names no dated full census stops the build;
+#   - census-manager-latest (the smaller census) and malformed inputs are refused before any
+#     release is looked up;
 #   - each read is verified, recorded with its host, and read only from its host: a missing
 #     release or asset, or wrong bytes, stops inputs.sh, with no other host asked and no census
 #     file handed on; the smaller census in place of the full one stops merge.sh before the
@@ -37,6 +41,7 @@ suppressPackageStartupMessages(library(yaml))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 root <- normalizePath(".")
 stopifnot(file.exists("data_processing/hiv.surveillance.manager/ci/inputs.sh"))
+ALIAS <- "full-census-manager-latest"
 OLD <- "tfojo1/jheem_analyses"; NEW <- "CIPHER-Epi/jheem-data"
 DECLARATION <- "data_processing/census.manager/FULL_CENSUS_RELEASE"
 MERGE.READS <- "data_processing/hiv.surveillance.manager/hiv.surveillance.processing.for.merging/updated.data.aggregation.jheem.R"
@@ -96,12 +101,12 @@ listed <- read.delim(".github/historical-inputs.tsv", header = FALSE, comment.ch
 row <- listed[listed$V1 == declared, ]
 asset.of <- function(tag) if (startsWith(tag, "full-")) "full.census.manager.rdata" else "census.manager.rdata"
 # Where the committed declaration is read from: its listed repository, or the data repository.
-DECLARED <- list(tag = declared, asset = asset.of(declared), repo = if (nrow(row)) row$V3[[1]] else NEW,
+DECLARED <- list(tag = declared, exact = if (declared == ALIAS) "full-census-manager-v2027.01.15" else declared, asset = asset.of(declared), repo = if (nrow(row)) row$V3[[1]] else NEW,
                  kind = if (nrow(row)) "historical" else "new")
 cat(sprintf("Declared census release: %s (%s input on %s, as %s)\n", declared, DECLARED$kind, DECLARED$repo, DECLARED$asset))
 check(host$ok && identical(host$out, paste(DECLARED$kind, DECLARED$repo)) &&
       (!nrow(row) || (nrow(row) == 1L && identical(row$V2, DECLARED$asset) && identical(row$V3, OLD))),
-      "the committed declaration names one dated census release; if listed, with exactly its asset on tfojo1/jheem_analyses")
+      "the committed declaration names one full census release; if listed, with exactly its asset on tfojo1/jheem_analyses")
 HISTORICAL <- "census-manager-v2026.11.05"   # fixture: the declared release before any change, listed as historical
 hist.row <- listed[listed$V1 == HISTORICAL, ]
 check(nrow(hist.row) == 1L && identical(hist.row$V2, "census.manager.rdata") && identical(hist.row$V3, OLD),
@@ -276,20 +281,23 @@ summary.line <- function(name, r) {
 census.calls <- function(calls) grep(" (full-)?census-manager-", calls, value = TRUE)
 
 # 5. Scenarios ------
-read.ok <- function(name, r, tag, source, repo, asset, kind) {
+read.ok <- function(name, r, tag, source, repo, asset, kind, choice = tag) {   # choice: the alias, if it was named
     s <- r$sources; s <- if (!is.null(s)) s[s$asset == asset, ]
     expected <- sha(hosted(repo, tag, asset))
     file <- file.path(r$work, "_ci_inputs/census", asset)
     check(r$settings$ok && r$resolve$ok && r$inputs$ok && isTRUE(r$merge$ok), sprintf("%s: every step succeeds", name))
     check(identical(unname(r$identity[c("census_release", "census_release_source", "census_asset", "census_exact")]),
-                    c(tag, source, asset, tag)), sprintf("%s: recorded as %s (%s), %s", name, tag, source, asset))
+                    c(choice, source, asset, tag)), sprintf("%s: recorded as %s (%s), %s of %s", name, choice, source, asset, tag))
     check(!is.null(s) && nrow(s) == 1L && identical(c(s$tag, s$repository, s$kind, s$expected_sha256, s$actual_sha256),
                                                      c(tag, repo, kind, expected, expected)),
           sprintf("%s: read from %s (%s input) and verified", name, repo, kind))
     check(identical(r$census.files, asset) && identical(r$checked, asset), sprintf("%s: only %s downloaded and checked", name, asset))
-    others <- setdiff(unique(sub(" .*", "", census.calls(c(r$resolve.calls, r$input.calls)))), repo)
-    check(!length(others) && !any(grepl("latest", census.calls(c(r$resolve.calls, r$input.calls)))),
-          sprintf("%s: the census asked of %s only, by its dated tag", name, repo))
+    asked <- census.calls(c(r$resolve.calls, r$input.calls))
+    others <- setdiff(unique(sub(" .*", "", asked)), repo)
+    aliases <- unique(sub("^[^ ]+ ", "", grep("latest", asked, value = TRUE)))   # looked up, never downloaded
+    check(!length(others) && identical(aliases, if (choice == tag) character() else choice) &&
+          identical(grep(" download$", asked, value = TRUE), paste(repo, tag, "download")),
+          sprintf("%s: the census asked of %s only, and downloaded by its dated tag", name, repo))
     check(identical(unname(r$env[c("CENSUS_INPUT_FILE", "CENSUS_INPUT_SHA256")]), c(file.path("_ci_inputs/census", asset), expected)) &&
           identical(r$reads, rep(file.path(r$work, "_ci_inputs/census", asset), 2L)) && identical(r$same.census, "same") &&
           identical(sha(file), expected),
@@ -334,9 +342,9 @@ run <- function(name, ...) {
 }
 
 r <- run("blank", list(census_release_tag = ""))
-read.ok("blank census input", r, DECLARED$tag, "declared", DECLARED$repo, DECLARED$asset, DECLARED$kind)
+read.ok("blank census input", r, DECLARED$exact, "declared", DECLARED$repo, DECLARED$asset, DECLARED$kind, DECLARED$tag)
 r <- run("unset", list())
-read.ok("census input not given", r, DECLARED$tag, "declared", DECLARED$repo, DECLARED$asset, DECLARED$kind)
+read.ok("census input not given", r, DECLARED$exact, "declared", DECLARED$repo, DECLARED$asset, DECLARED$kind, DECLARED$tag)
 r <- run("declaration Nov 5", list(census_release_tag = ""), declaration.tag = HISTORICAL)
 read.ok("declaration's tag line set to census-manager-v2026.11.05", r, HISTORICAL, "declared", OLD, "census.manager.rdata", "historical")
 r <- run("declaration full", list(census_release_tag = ""), declaration.tag = "full-census-manager-v2027.01.15")
@@ -349,15 +357,37 @@ read.ok("dated full-census-manager-v2027.01.15", r, "full-census-manager-v2027.0
 r <- run("dated suffix", list(census_release_tag = "full-census-manager-v2027.01.15.2"))
 read.ok("dated full-census-manager-v2027.01.15.2 (same-day suffix)", r, "full-census-manager-v2027.01.15.2", "input", NEW,
         "full.census.manager.rdata", "new")
-for (alias in c("census-manager-latest", "full-census-manager-latest"))
-    refused.before.lookup(alias, run(alias, list(census_release_tag = alias)), "is a moving alias")
+r <- run("alias input", list(census_release_tag = ALIAS))
+read.ok("the promoted full census as the input", r, "full-census-manager-v2027.01.15", "input", NEW, "full.census.manager.rdata", "new", ALIAS)
+check(any(grepl("`full-census-manager-latest` (input) | `full-census-manager-v2027.01.15`", readLines(file.path(r$work, "_ci_outputs/build_info_rows.md")), fixed = TRUE)),
+      "  ... and the release notes name the dated release it stood for")
+# The alias declared, as after the first promotion. Then a newer census is promoted and nothing else changes.
+r <- run("declaration alias", list(census_release_tag = ""), declaration.tag = ALIAS)
+read.ok("the promoted full census declared", r, "full-census-manager-v2027.01.15", "declared", NEW, "full.census.manager.rdata", "new", ALIAS)
+promoted.from <- function(body) release(NEW, ALIAS, list(full.census.manager.rdata = FULL("full-census-manager-v2027.01.15")), body)
+release(NEW, ALIAS, list(full.census.manager.rdata = FULL("full-census-manager-v2027.01.15.2")), "**Promoted from:** `full-census-manager-v2027.01.15.2`")
+r <- run("after a newer promotion", list(census_release_tag = ""), declaration.tag = ALIAS)
+read.ok("a newer census promoted, nothing else changed: the next build", r, "full-census-manager-v2027.01.15.2", "declared", NEW,
+        "full.census.manager.rdata", "new", ALIAS)
+for (bad in list(c("names no release", "no such line"), c("names the smaller census", "**Promoted from:** `census-manager-v2027.02.01`"),
+                 c("names itself", "**Promoted from:** `full-census-manager-latest`"))) {
+    promoted.from(bad[[2]])
+    stops.before.merge(paste("the alias", bad[[1]]), run(paste("alias", bad[[1]]), list(census_release_tag = ""), declaration.tag = ALIAS),
+                       "does not name the dated full census it was promoted from", NEW)
+}
+unlink(file.path(tmp, "hosts", slug(NEW), ALIAS), recursive = TRUE)
+r <- run("alias missing", list(census_release_tag = ""), declaration.tag = ALIAS)
+check(!r$resolve$ok, "no promoted full census on the data repository stops Resolve the inputs")
+stops.before.merge("no promoted full census (tfojo1/jheem_analyses has one, and is not asked)", r, "so there is no promoted full census to read", NEW)
+promoted.from("**Promoted from:** `full-census-manager-v2027.01.15`")   # restored
+refused.before.lookup("census-manager-latest", run("smaller alias", list(census_release_tag = "census-manager-latest")), "is the smaller census")
 for (bad in c("census-manager-v2026.11.5", "census-manager-v2026.11.05x", "full-census-manager", "syphilis-manager-v2026.12.04",
               "census-manager-v2026.11.05 ", "../census-manager-v2026.11.05"))
     refused.before.lookup(sprintf("malformed '%s'", bad), run(paste("malformed", bad), list(census_release_tag = bad)),
-                          "is not a dated census release")
+                          "is not a full census release")
 r <- run("declaration malformed", list(census_release_tag = ""), declaration.tag = "census-manager-latest")
-check(!r$resolve$ok && any(grepl("must name exactly one dated census release", r$resolve$out)) && !length(r$resolve.calls) &&
-      !r$inputs$ok && !length(r$input.calls), "a declaration naming an alias is refused before any lookup")
+check(!r$resolve$ok && any(grepl("must name exactly one full census release", r$resolve$out)) && !length(r$resolve.calls) &&
+      !r$inputs$ok && !length(r$input.calls), "a declaration naming the smaller census's alias is refused before any lookup")
 r <- run("missing release", list(census_release_tag = "full-census-manager-v2027.01.16"))
 check(!r$resolve$ok && identical(unique(sub(" .*", "", census.calls(r$resolve.calls))), NEW),
       "a dated release missing from the data repository stops Resolve the inputs; tfojo1/jheem_analyses, which has it, is not asked")

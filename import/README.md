@@ -29,17 +29,18 @@ and syphilis section 3) read the Full Census Manager, never the ordinary census,
 be the smaller one ([`full_census_reads.R`](../data_processing/census.manager/full_census_reads.R)).
 With no settings they read the release declared in
 [`data_processing/census.manager/FULL_CENSUS_RELEASE`](../data_processing/census.manager/FULL_CENSUS_RELEASE)
-(now `census-manager-v2026.11.05`) by its dated tag, with the analysis checkout's loader,
+(now `census-manager-v2026.11.05`; `full-census-manager-latest` after the first census promotion
+here), with the analysis checkout's loader,
 `../jheem_analyses/commoncode/cache_manager.R` (used only if
 `load.data.manager.from.cache()` is not already defined in the session). The loader reads
 `../jheem_analyses/commoncode/data_manager_sources.json`, which must configure that
 release's asset (`census.manager.rdata`, or `full.census.manager.rdata` for a
-`full-census-manager-*` release), and records the release it verified; the step checks it
-is exactly the one requested. The loader keeps downloaded managers in
+`full-census-manager-*` release, which the analysis repository doesn't configure yet), and
+records the dated release it verified; the step checks it is the one requested, and names it. The loader keeps downloaded managers in
 `../jheem_analyses/cached`, or else in `<parent>/../cached`: the same places as when the
-scripts ran from `jheem_analyses`. `FULL_CENSUS_RELEASE` names another dated release, and
+scripts ran from `jheem_analyses`. `FULL_CENSUS_RELEASE` names another full census release, and
 `FULL_CENSUS_MANAGER_FILE` a full census file, which needs no analysis checkout; setting
-both is an error, and `-latest` aliases are refused. Section scripts read and write the NAS
+both is an error, and `census-manager-latest`, the smaller census, is refused. Section scripts read and write the NAS
 under `Q_ROOT` (default `Q:`), unchanged.
 
 ## Publication hold

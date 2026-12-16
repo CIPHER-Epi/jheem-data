@@ -178,8 +178,8 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
 
    The inputs work like the syphilis build: sections (default `hiv-sections-latest`),
    raw data (`data-raw-latest`), the census (blank: the release declared in
-   `data_processing/census.manager/FULL_CENSUS_RELEASE`; or a dated `census-manager-v*` or
-   `full-census-manager-v*`, never a `-latest` alias), the manager to compare against
+   `data_processing/census.manager/FULL_CENSUS_RELEASE`; or `full-census-manager-latest` or a
+   dated full census, never `census-manager-latest`, the smaller one), the manager to compare against
    (`hiv-surveillance-manager-latest`), the syphilis manager for the consumer check
    (`syphilis-manager-latest`), and the jheem2 ref (`dev`). Change any of them to build
    from a specific release or branch. Whatever you choose, the release notes record the
@@ -338,8 +338,9 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
 **Promoting publishes the census.** Until the agreed switch, analysts' loads and SHIELD still take
 the census from `tfojo1/jheem_analyses`, so promoting here changes nothing for them. After it, which
 file an ordinary load gets is set in the analysis repository's `commoncode/data_manager_sources.json`.
-The HIV build and the syphilis and HIV section scripts read the dated full census named in
-`data_processing/census.manager/FULL_CENSUS_RELEASE`.
+The HIV build and the syphilis and HIV section scripts read the full census named in
+`data_processing/census.manager/FULL_CENSUS_RELEASE`. **Right after the first promotion here, change
+its one line to `full-census-manager-latest`.** From then on every promotion reaches them by itself.
 
 More detail on the census build: `data_processing/census.manager/README.md`.
 

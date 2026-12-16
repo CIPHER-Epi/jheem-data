@@ -13,17 +13,17 @@
 #   - the step's own file variable: the HIV merge's CENSUS_MANAGER_CACHE_FILE (first read) and
 #     CENSUS_MANAGER_SHARED_FILE (second read), as the HIV build sets them to the file it verified;
 #   - FULL_CENSUS_MANAGER_FILE, a full census file;
-#   - FULL_CENSUS_RELEASE, a dated census release;
+#   - FULL_CENSUS_RELEASE, a census release;
 #   - none of these: the release declared in data_processing/census.manager/FULL_CENSUS_RELEASE.
 # Two set at once is an error, never a silent choice. A file is read directly: nothing else is
 # needed, so the build reads the file it was handed without another checkout. A release is read
 # with the analysis checkout's manager loader, ../jheem_analyses/commoncode/cache_manager.R (the
 # checkout layout in import/README.md), and must come back with exactly the identity it was
 # requested with. Dated releases are census-manager-vYYYY.MM.DD (census.manager.rdata, the full
-# manager in releases made before the switch to the smaller census) or
-# full-census-manager-vYYYY.MM.DD (full.census.manager.rdata), with an optional same-day suffix.
-# -latest aliases are refused: they can move, and after the switch census-manager-latest is the
-# smaller census.
+# manager in releases made before there were two files) or full-census-manager-vYYYY.MM.DD
+# (full.census.manager.rdata), with an optional same-day suffix. full-census-manager-latest is the
+# promoted full census: the loader reads the dated release it was promoted from, and the step
+# reports that release. census-manager-latest is refused: it is the smaller census.
 #
 # Each table a step reads is found by its exact name ($ would match a partial name and return
 # another table), must be an array whose dimension names are exactly those its name lists (each
@@ -159,17 +159,18 @@ require.census.tables <- function(manager, tables, label = "The census manager",
 FULL.CENSUS.RELEASE.FILE <- "data_processing/census.manager/FULL_CENSUS_RELEASE"
 # As DATED_CENSUS_TAG in scripts/ci/manager_build.sh
 DATED.CENSUS.TAG <- "^(full-)?census-manager-v[0-9]{4}[.][0-9]{2}[.][0-9]{2}([.][0-9]+)?$"
+FULL.CENSUS.ALIAS <- "full-census-manager-latest"
 CENSUS.LOADER.FILE <- "../jheem_analyses/commoncode/cache_manager.R"
 
-#' @title The dated census release declared in FULL_CENSUS_RELEASE (one tag; '#' lines ignored)
+#' @title The census release declared in FULL_CENSUS_RELEASE (one tag; '#' lines ignored)
 full.census.release <- function(path = FULL.CENSUS.RELEASE.FILE) {
     if (!file.exists(path))
         stop("The declared full census release is missing: ", path, call. = FALSE)
     lines <- trimws(gsub("\r", "", readLines(path, warn = FALSE)))
     tags <- lines[nzchar(lines) & !startsWith(lines, "#")]
-    if (length(tags) != 1 || !grepl(DATED.CENSUS.TAG, tags))
-        stop(path, " must name exactly one dated census release (census-manager-vYYYY.MM.DD or ",
-             "full-census-manager-vYYYY.MM.DD), not: ", paste(tags, collapse = ", "), call. = FALSE)
+    if (length(tags) != 1 || !(tags == FULL.CENSUS.ALIAS || grepl(DATED.CENSUS.TAG, tags)))
+        stop(path, " must name exactly one full census release (", FULL.CENSUS.ALIAS, ", ",
+             "full-census-manager-vYYYY.MM.DD or census-manager-vYYYY.MM.DD), not: ", paste(tags, collapse = ", "), call. = FALSE)
     tags
 }
 
@@ -194,18 +195,25 @@ census.file.sha256 <- function(path) digest::digest(path, algo = "sha256", file 
 
 #' @title The verified release identity of a census the release loader returned
 #' @description The analysis checkout's loader attaches the release it resolved and verified
-#'   (get.data.manager.resolution()). Stop unless it is exactly the requested dated release: same
-#'   tag and asset, the repository the loader's configuration gives for that tag (a release
+#'   (get.data.manager.resolution()). Stop unless it is exactly the requested release: the same
+#'   dated tag (for full-census-manager-latest, the dated full census it was promoted from) and
+#'   asset, the repository the loader's configuration gives for that tag (a release
 #'   published before a repository move stays on its original repository, if the loader routes
 #'   such releases: legacy_releases), a SHA-256 digest, and loaded bytes with that digest. Every
 #'   field is read by its exact name.
-#' @return The SHA-256 digest of the loaded file
+#' @return list(release, sha256): the dated release, and the SHA-256 digest of the loaded file
 census.release.identity <- function(manager, tag, asset) {
     resolution <- if (exists("get.data.manager.resolution", mode = "function")) get.data.manager.resolution(manager)
     source <- if (exists("get.github.release.source", mode = "function")) get.github.release.source(asset)
     label <- paste0("The census from release ", tag)
     exactly <- function(x, name) if (is.list(x)) x[[name, exact = TRUE]]
     one <- function(x) if (is.character(x) && length(x) == 1 && !is.na(x)) x else NA_character_
+    if (tag == FULL.CENSUS.ALIAS) {
+        resolved <- one(exactly(resolution, "resolved_tag"))
+        if (is.na(resolved) || !startsWith(resolved, "full-") || !grepl(DATED.CENSUS.TAG, resolved))
+            stop(label, " does not say which dated full census it was promoted from: ", resolved, call. = FALSE)
+        tag <- resolved
+    }
     if (is.list(source) && !is.null(exactly(source, "legacy_releases"))) {
         if (!exists("github.release.source.for.tag", mode = "function"))
             stop(label, " cannot be checked: the loader configuration lists releases on another repository, ",
@@ -232,14 +240,14 @@ census.release.identity <- function(manager, tag, asset) {
     }
     if (length(problems))
         stop(label, " does not have the identity it was requested with: ", paste(problems, collapse = "; "), call. = FALSE)
-    sha256
+    list(release = tag, sha256 = sha256)
 }
 
-#' @title Load a dated census release with the analysis checkout's loader
+#' @title Load a census release with the analysis checkout's loader
 load.census.release <- function(tag, origin) {
-    if (!grepl(DATED.CENSUS.TAG, tag))
-        stop("'", tag, "' (", origin, ") is not a dated census release (census-manager-vYYYY.MM.DD or ",
-             "full-census-manager-vYYYY.MM.DD). A -latest alias can move, and after the switch ",
+    if (tag != FULL.CENSUS.ALIAS && !grepl(DATED.CENSUS.TAG, tag))
+        stop("'", tag, "' (", origin, ") is not a full census release (", FULL.CENSUS.ALIAS, ", ",
+             "full-census-manager-vYYYY.MM.DD or census-manager-vYYYY.MM.DD). ",
              "census-manager-latest is the smaller census.", call. = FALSE)
     if (!exists("load.data.manager.from.cache", mode = "function")) {
         if (!file.exists(CENSUS.LOADER.FILE))
@@ -250,7 +258,7 @@ load.census.release <- function(tag, origin) {
     }
     asset <- census.asset(tag)
     manager <- load.data.manager.from.cache(asset, set.as.default = FALSE, release.tag = tag)
-    list(manager = manager, sha256 = census.release.identity(manager, tag, asset))
+    c(list(manager = manager), census.release.identity(manager, tag, asset))
 }
 
 #' @title Load the Full Census Manager for a step that reads it
@@ -272,7 +280,8 @@ load.full.census.manager <- function(required = FULL.CENSUS.MARKERS, step.variab
     } else {
         loaded <- load.census.release(selection$release, selection$origin)
         manager <- loaded$manager; sha256 <- loaded$sha256
-        described <- paste0("release ", selection$release, " (SHA-256 ", sha256, ", from ", selection$origin, ")")
+        described <- paste0("release ", loaded$release, " (SHA-256 ", sha256, ", from ", selection$origin,
+                            if (loaded$release != selection$release) paste0(", ", selection$release), ")")
         hint <- ""
     }
     label <- paste("The census from", described)

@@ -224,7 +224,7 @@ jobs:
           set -euo pipefail
           source scripts/ci/manager_build.sh
           # The census of a manager whose config.sh names CENSUS_DECLARATION (HIV): blank means
-          # the declared release; moving aliases and other tags are refused here, before any lookup.
+          # the declared release; the smaller census and other tags are refused here, before any lookup.
           if [[ -n "${CENSUS_DECLARATION:-}" ]]; then
             select_census_release "$CENSUS_RELEASE" "$CENSUS_DECLARATION" || exit 1
             echo "Census: $CENSUS_RELEASE ($CENSUS_RELEASE_SOURCE), read as $(census_asset "$CENSUS_RELEASE")"

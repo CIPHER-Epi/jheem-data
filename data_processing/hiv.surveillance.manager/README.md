@@ -46,15 +46,17 @@ census release (blank by default), and the `jheem2` ref (`dev`). `locations` com
 from its default branch.
 
 The census: leave the input blank and the build reads the release declared in
-`data_processing/census.manager/FULL_CENSUS_RELEASE` (now `census-manager-v2026.11.05`,
-read from `tfojo1/jheem_analyses` as `.github/historical-inputs.tsv` lists it). Or give a
-dated `census-manager-vYYYY.MM.DD` (its `census.manager.rdata`, the full manager in
-releases made before the switch to the smaller census) or `full-census-manager-vYYYY.MM.DD`
-(its `full.census.manager.rdata`), with an optional same-day suffix such as `.2`.
-`census-manager-latest` and `full-census-manager-latest` are refused before any input is
-looked up: after the switch `census-manager-latest` is the smaller census. The census is
-verified like every input and recorded (`census_release`, `census_release_source` declared
-or input, `census_asset`). Before the merge starts, `ci/merge.sh` checks that the file still
+`data_processing/census.manager/FULL_CENSUS_RELEASE`. Until a census has been promoted in this
+repository, that is `census-manager-v2026.11.05` (read from `tfojo1/jheem_analyses`, as
+`.github/historical-inputs.tsv` lists it). After the first promotion it becomes
+`full-census-manager-latest`, the promoted full census, so each later promotion reaches the next
+HIV build by itself. Or give `full-census-manager-latest`, or a dated
+`full-census-manager-vYYYY.MM.DD` (its `full.census.manager.rdata`) or
+`census-manager-vYYYY.MM.DD` from before there were two files (its `census.manager.rdata`, then
+the full manager), with an optional same-day suffix such as `.2`. `census-manager-latest`, the
+smaller census, is refused before any input is looked up. The census is verified like every
+input and recorded: `census_release` (what was named), `census_exact` (the dated release it
+stood for), `census_release_source` (declared or input) and `census_asset`, with its SHA-256. Before the merge starts, `ci/merge.sh` checks that the file still
 has the verified bytes and is the Full Census Manager with the tables the merge reads, each
 with exactly the dimensions its name lists (the merge reads `year` and `location` by name)
 and the years it needs (`ci/check_census_input.R`); both census reads of the merge then use

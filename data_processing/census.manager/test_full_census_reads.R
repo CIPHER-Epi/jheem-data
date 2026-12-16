@@ -21,7 +21,10 @@
 #   - refused, before the step reads anything: the smaller census as a release or file, two
 #     settings at once, a merge whose two reads differ, a release without the analysis checkout,
 #     a table with a renamed or missing dimension, a release whose bytes changed after it was
-#     verified or whose identity is not the requested one, a missing release, and -latest aliases.
+#     verified or whose identity is not the requested one, a missing release, and
+#     census-manager-latest;
+#   - full-census-manager-latest, declared or set, reads the dated release it was promoted from and
+#     says which; after a newer promotion the same declaration reads the newer one.
 # Needs jheem2, dplyr, digest and jsonlite. Run from the repository root with Rscript.
 # FULL_CENSUS_READS_EVIDENCE=<directory> keeps each case's record and loader log there.
 suppressPackageStartupMessages({ library(jheem2); library(jsonlite) })
@@ -110,17 +113,19 @@ label.of <- function(sha) { n <- names(SHA)[vapply(SHA, identical, TRUE, sha)]; 
 
 # 2. Made-up releases, served by the stand-in loader: releases/<tag>/{<asset>, release.json} ------
 releases <- file.path(root, "releases"); dir.create(releases)
-publish <- function(tag, repository, fixture, published.sha256 = SHA[[fixture]]) {
-    d <- file.path(releases, tag); dir.create(d)
-    asset <- census.asset(tag); file.copy(FILES[[fixture]], file.path(d, asset))
-    write_json(list(repository = repository, asset = asset, sha256 = published.sha256), file.path(d, "release.json"), auto_unbox = TRUE)
+publish <- function(tag, repository, fixture, published.sha256 = SHA[[fixture]], promoted.from = "") {
+    d <- file.path(releases, tag); dir.create(d, showWarnings = FALSE)
+    asset <- census.asset(tag); file.copy(FILES[[fixture]], file.path(d, asset), overwrite = TRUE)
+    write_json(list(repository = repository, asset = asset, sha256 = published.sha256, promoted_from = promoted.from),
+               file.path(d, "release.json"), auto_unbox = TRUE)
 }
 publish("census-manager-v2026.11.05", OLD, "legacy")
 publish("census-manager-v2026.11.05.2", OLD, "legacy")
 publish("census-manager-v2026.11.06", NEW, "legacy")                 # recorded under another repository than the configuration gives
 publish("census-manager-latest", OLD, "smaller")                     # the ordinary download: the smaller census
 publish("full-census-manager-v2026.12.21", NEW, "full")
-publish("full-census-manager-latest", NEW, "full")
+publish("full-census-manager-latest", NEW, "full", promoted.from = "full-census-manager-v2026.12.21")
+publish("full-census-manager-v2026.12.26", NEW, "legacy")            # another full census, to promote later
 publish("full-census-manager-v2026.12.22", NEW, "smaller")           # the smaller census published as a full product
 publish("full-census-manager-v2026.12.23", NEW, "renamed")
 publish("full-census-manager-v2026.12.24", NEW, "full")
@@ -141,7 +146,10 @@ STUB.LOADER <- c(
     "    stub.log('load ', file, ' ', if (is.null(release.tag)) 'ordinary' else release.tag)",
     "    tag <- if (is.null(release.tag)) get.github.release.source(file)$latest_tag else release.tag",
     "    d <- file.path(Sys.getenv('CENSUS_STUB_RELEASES'), tag)",
-    "    if (!dir.exists(d)) stop('Cannot load.data.manager.from.cache(): Could not resolve GitHub Release tag ', tag, ' (stand-in)')",
+    "    # A product's own alias is read as the dated release it was promoted from, as the real loader does.",
+    "    if (!is.null(release.tag) && identical(tag, get.github.release.source(file)$latest_tag)) {",
+    "        tag <- jsonlite::read_json(file.path(d, 'release.json'))$promoted_from; d <- file.path(Sys.getenv('CENSUS_STUB_RELEASES'), tag) }",
+    "    if (!nzchar(tag) || !dir.exists(d)) stop('Cannot load.data.manager.from.cache(): Could not resolve GitHub Release tag ', tag, ' (stand-in)')",
     "    meta <- jsonlite::read_json(file.path(d, 'release.json'))",
     "    if (is.null(release.tag)) {   # the ordinary download: the cached copy, no release identity",
     "        dest <- file.path(JHEEM.CACHE.DIR, file); file.copy(file.path(d, meta$asset), dest, overwrite = TRUE)",
@@ -334,11 +342,29 @@ expect.refusal("a release recorded under another repository than its tag's (cens
 expect.refusal("a missing release (census-manager-v2026.10.01), HIV section 1: no other census is taken",
                run("section1", c(FULL_CENSUS_RELEASE = "census-manager-v2026.10.01")), "Could not resolve GitHub Release tag",
                calls = "load census.manager.rdata census-manager-v2026.10.01")
-for (alias in c("census-manager-latest", "full-census-manager-latest"))
-    expect.refusal(sprintf("FULL_CENSUS_RELEASE=%s (a moving alias), HIV merge", alias), run("merge", c(FULL_CENSUS_RELEASE = alias)),
-                   "is not a dated census release")
+expect.refusal("FULL_CENSUS_RELEASE=census-manager-latest (the smaller census), HIV merge",
+               run("merge", c(FULL_CENSUS_RELEASE = "census-manager-latest")), "census-manager-latest is the smaller census")
+# The promoted full census: set, then declared; then a newer census is promoted and nothing else changes.
+ALIAS <- "full-census-manager-latest"; alias.call <- paste("load full.census.manager.rdata", ALIAS)
+expect.read("HIV section 1, FULL_CENSUS_RELEASE=full-census-manager-latest", run("section1", c(FULL_CENSUS_RELEASE = ALIAS)), "full",
+            calls = alias.call, required = HIV.SECTION1.CENSUS.TABLES)
+for (promoted in list(list(FULLTAG, "full"), list("full-census-manager-v2026.12.26", "legacy"))) {
+    publish(ALIAS, NEW, promoted[[2]], promoted.from = promoted[[1]])
+    r <- run("section1", declaration.tag = ALIAS)
+    expect.read(sprintf("HIV section 1, the alias declared, promoted from %s", promoted[[1]]), r, promoted[[2]], calls = alias.call,
+                required = HIV.SECTION1.CENSUS.TABLES)
+    check(any(grepl(paste0("Full census for this step: release ", promoted[[1]], " (SHA-256 "), r$console, fixed = TRUE)),
+          "  ... and the step names that dated release")
+    expect.read(sprintf("HIV merge, the alias declared, promoted from %s: both reads", promoted[[1]]), run("merge", declaration.tag = ALIAS),
+                promoted[[2]], reads = 2L, calls = rep(alias.call, 2), required = HIV.MERGE.CENSUS.TABLES)
+    expect.read(sprintf("syphilis section 3, the alias declared, promoted from %s", promoted[[1]]), run("section3", declaration.tag = ALIAS),
+                promoted[[2]], calls = alias.call, required = SYPHILIS.SECTION3.CENSUS.TABLES, puts = 19L)
+}
+publish(ALIAS, NEW, "smaller", promoted.from = "census-manager-latest")
+expect.refusal("the alias promoted from something other than a dated full census, HIV section 1", run("section1", declaration.tag = ALIAS),
+               "does not say which dated full census it was promoted from", calls = alias.call)
 expect.refusal("a declaration naming census-manager-latest, syphilis section 3", run("section3", declaration.tag = "census-manager-latest"),
-               "must name exactly one dated census release")
+               "must name exactly one full census release")
 
 # 5. Every table each step reads directly is on that step's list (by exact name) ------
 direct.paths <- function(files) {

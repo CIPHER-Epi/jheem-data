@@ -26,7 +26,7 @@ on:
         default: 'data-raw-latest'
         type: string
       census_release_tag:
-        description: 'Census release: leave blank for the release in data_processing/census.manager/FULL_CENSUS_RELEASE, or give a dated census-manager-vYYYY.MM.DD or full-census-manager-vYYYY.MM.DD (-latest aliases are refused)'
+        description: 'Census release: leave blank for the release in data_processing/census.manager/FULL_CENSUS_RELEASE, or give full-census-manager-latest or a dated full-census-manager-vYYYY.MM.DD or census-manager-vYYYY.MM.DD (census-manager-latest, the smaller census, is refused)'
         required: false
         default: ''
         type: string
