@@ -457,8 +457,11 @@ jobs:
           # No report means the comparison itself failed. (Steps run with bash -e, so the
           # comparison's own exit status is collected explicitly.)
           rm -f _ci_outputs/active_baseline_report.json
+          swapped_out() { awk '/^pswpout / {print $2 * 4}' /proc/vmstat; }  # KiB since boot
+          swap_before=$(swapped_out)
           set +e
           bash scripts/ci/quiet_step.sh _ci_outputs/active_baseline_summary.txt \
+            /usr/bin/time -v -o _ci_outputs/comparison_metrics.txt \
             Rscript data_processing/validation/validate_candidate.R \
             "_ci_inputs/baseline/$MANAGER_FILE" \
             "_ci_outputs/$MANAGER_FILE" \
@@ -466,6 +469,10 @@ jobs:
           status=$?
           set -e
           echo "Comparison exit status: $status (1 means structural removals, flagged for review)"
+          # Two managers in memory at once: the census's largest step. Informational.
+          awk -F': ' -v s=$(( $(swapped_out) - swap_before )) -v t="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)" \
+            '/Maximum resident set size/ {printf "Comparison peak memory: %.1f GiB resident; the runner swapped out %.1f GiB during it and has %.1f GiB of RAM\n", $2 / 1048576, s / 1048576, t / 1048576}' \
+            _ci_outputs/comparison_metrics.txt | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e '.n_checks' _ci_outputs/active_baseline_report.json > /dev/null
           jq -r '"Structural checks: \(.n_checks), failed: \(.n_failed), warnings: \(.warnings | length), notices: \(.notices | length); arrays compared: \(.value_delta.arrays_compared), with differences: \(.value_delta.arrays_with_differences), changed cells: \(.value_delta.changed_overlap_cells)"' \
             _ci_outputs/active_baseline_report.json
