@@ -1,0 +1,9 @@
+# Every kind held, for the tests. The live policy is .github/publication-hold, whose lines are
+# deleted one by one as kinds are cleared; the tests must hold whatever it says then.
+sections
+raw-data
+manager-deps
+manager-builds
+census-builds
+manager-promotion
+census-promotion

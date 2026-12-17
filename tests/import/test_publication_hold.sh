@@ -17,6 +17,8 @@ set -euo pipefail
 
 root=$(pwd)
 [[ -f .github/publication-hold && -f scripts/publication_hold.R ]] || { echo "Run from the repository root" >&2; exit 2; }
+# A policy that holds every kind, whatever the live one has cleared so far.
+all_held=$PWD/tests/import/fixtures/publication-hold-all
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -79,7 +81,7 @@ invalid_message="is missing, empty or unreadable, so every kind is held"
 
 for entry in "upload_sections.R syphilis" "upload_hiv_sections.R HIV" "upload_census_sections.R census"; do
   set -- $entry; script=$1; label=$2
-  run "$script-dry" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas" --dry-run
+  run "$script-dry" "$all_held" "" Rscript "scripts/$script" "$nas" --dry-run
   check "$script --dry-run checks the files and uploads nothing" \
     test "$status" -eq 0 -a "$(writes)" -eq 0
   check "$script --dry-run prints the plan" grep -q "Dry run: nothing uploaded" "$work/$script-dry.out"
@@ -87,7 +89,7 @@ for entry in "upload_sections.R syphilis" "upload_hiv_sections.R HIV" "upload_ce
   check "$script --dry-run still works without a hold file, uploading nothing" \
     test "$status" -eq 0 -a "$(writes)" -eq 0
 
-  run "$script-held" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas"
+  run "$script-held" "$all_held" "" Rscript "scripts/$script" "$nas"
   check "$script stops at the hold (exit 3) with no release write" \
     test "$status" -eq 3 -a "$(writes)" -eq 0
   check "$script says why it stopped" grep -q "Publication hold: not publishing $label sections to CIPHER-Epi/jheem-data" "$work/$script-held.out"
@@ -110,7 +112,7 @@ done
 for entry in "upload_raw_data.R|raw data release|data-raw-v0000.00.00" \
              "upload_manager_deps.R|dependency release|data-managers-v0000.00.00"; do
   IFS='|' read -r script what tag <<<"$entry"; what="$what $tag"
-  run "$script-held" "$root/.github/publication-hold" "" Rscript "scripts/$script" "$nas" v0000.00.00
+  run "$script-held" "$all_held" "" Rscript "scripts/$script" "$nas" v0000.00.00
   check "$script stops at the hold (exit 3) with no release write" \
     test "$status" -eq 3 -a "$(writes)" -eq 0
   check "$script says why it stopped" grep -q "Publication hold: not publishing $what to CIPHER-Epi/jheem-data" "$work/$script-held.out"
@@ -124,12 +126,12 @@ for entry in "upload_raw_data.R|raw data release|data-raw-v0000.00.00" \
   check "$script with the hold lifted: first write is to CIPHER-Epi/jheem-data, refused by the stub" \
     grep -qE "^release create $tag .*--repo CIPHER-Epi/jheem-data" "$GH_STUB_LOG"
 done
-run raw-held-calls "$root/.github/publication-hold" "" Rscript scripts/upload_raw_data.R "$nas" v0000.00.00
+run raw-held-calls "$all_held" "" Rscript scripts/upload_raw_data.R "$nas" v0000.00.00
 check "upload_raw_data.R stops before any gh call or archive" test "$status" -eq 3 -a ! -s "$GH_STUB_LOG"
 
-run inputs-dry "$root/.github/publication-hold" "" bash .github/create-releases.sh --dry-run --q-drive "$nas"
+run inputs-dry "$all_held" "" bash .github/create-releases.sh --dry-run --q-drive "$nas"
 check "create-releases.sh --dry-run creates nothing" test "$status" -eq 0 -a "$(writes)" -eq 0
-run inputs-held "$root/.github/publication-hold" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
+run inputs-held "$all_held" $'y\n' bash .github/create-releases.sh --q-drive "$nas"
 check "create-releases.sh stops at the hold (exit 3) with no release write" \
   test "$status" -eq 3 -a "$(writes)" -eq 0
 for policy in "${invalid[@]}"; do
@@ -148,15 +150,18 @@ check "create-releases.sh with the hold lifted: its write reaches the stub, whic
 
 # The workflow helper: exit 0 only for an explicitly cleared kind.
 helper() { bash scripts/ci/publication_cleared.sh "$@" 2>/dev/null; }
-check "publication_cleared.sh: every listed kind is held (exit 1)" bash -c '
+# The live policy names only kinds that exist: a misspelt line would hold nothing.
+check "the live policy is readable and lists only known kinds" bash -c "
+  [[ -s .github/publication-hold ]] && ! grep -vE '^(#|[[:space:]]*$)' .github/publication-hold | grep -vxFf <(grep -v '^#' '$all_held') | grep -q ."
+check "publication_cleared.sh: every listed kind is held (exit 1)" env PUBLICATION_HOLD_FILE="$all_held" bash -c '
   for kind in sections raw-data manager-deps manager-builds census-builds manager-promotion census-promotion; do
     bash scripts/ci/publication_cleared.sh "$kind" 2>/dev/null; [[ $? -eq 1 ]] || exit 1
   done'
 check "publication_cleared.sh: a readable policy that lists nothing clears (exit 0)" \
   env PUBLICATION_HOLD_FILE="$work/lifted-hold" bash scripts/ci/publication_cleared.sh manager-builds
 # The census can be cleared alone, and clearing the others leaves the census held.
-grep -v '^census-' .github/publication-hold > "$work/census-cleared"
-grep -v '^manager-[bp]' .github/publication-hold > "$work/others-cleared"
+grep -v '^census-' "$all_held" > "$work/census-cleared"
+grep -v '^manager-[bp]' "$all_held" > "$work/others-cleared"
 check "publication_cleared.sh: clearing the census clears only the census" bash -c "
   export PUBLICATION_HOLD_FILE='$work/census-cleared'; h() { bash scripts/ci/publication_cleared.sh \$1 2>/dev/null; }
   h census-builds && h census-promotion && ! h manager-builds && ! h manager-promotion && ! h sections"

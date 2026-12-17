@@ -123,6 +123,8 @@ check.workflows <- function(dir) {
 # Run a hold step's script in a sandbox repository root holding the helper and a policy.
 # Returns "publish" if the step lets publishing go ahead (a build step writes held=false;
 # a promotion step exits 0), "held" if not.
+# "held" is a policy that holds every kind, whatever the live one has cleared so far.
+ALL.HELD <- "tests/import/fixtures/publication-hold-all"
 policies <- c("held", "cleared", "missing", "empty", "directory", "unreadable", "no-helper")
 run.hold.step <- function(script, policy, manager = "hiv.surveillance.manager") {
   box <- tempfile("hold-step-"); dir.create(file.path(box, ".github"), recursive = TRUE)
@@ -132,9 +134,9 @@ run.hold.step <- function(script, policy, manager = "hiv.surveillance.manager") 
   }
   hold <- file.path(box, ".github", "publication-hold")
   switch(policy,
-         held = file.copy(".github/publication-hold", hold),
-         "census-cleared" = writeLines(grep("^census-", readLines(".github/publication-hold"), value = TRUE, invert = TRUE), hold),
-         "others-cleared" = writeLines(grep("^manager-[bp]", readLines(".github/publication-hold"), value = TRUE, invert = TRUE), hold),
+         held = file.copy(ALL.HELD, hold),
+         "census-cleared" = writeLines(grep("^census-", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
+         "others-cleared" = writeLines(grep("^manager-[bp]", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
          cleared = , "no-helper" = writeLines("# every hold lifted (test fixture)", hold),
          missing = NULL,
          empty = file.create(hold),
