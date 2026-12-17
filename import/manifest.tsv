@@ -91,6 +91,7 @@ added	import/README.md	How this import was made and what is still open
 added	import/manifest.tsv	This list
 added	import/check_source.py	Compares this repository with the source commit
 added	tests/import/test_publication_hold.sh	Upload scripts under the publication hold, with a stub gh
+added	tests/import/fixtures/publication-hold-all	A policy with every kind held, for the hold tests
 added	tests/import/test_workflow_hold.R	Workflow steps under the publication hold
 added	tests/import/test_input_sources.sh	Input hosts and private retention, with a stub gh
 added	tests/import/test_census_release.sh	The census release, the SHIELD answer and promotion on made-up releases
