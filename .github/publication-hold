@@ -24,6 +24,5 @@ sections
 raw-data
 manager-deps
 manager-builds
-census-builds
 manager-promotion
 census-promotion
