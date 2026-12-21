@@ -109,6 +109,24 @@ for entry in "upload_sections.R syphilis" "upload_hiv_sections.R HIV" "upload_ce
   check "$script never addresses tfojo1/jheem_analyses" bash -c "! grep -q tfojo1 '$GH_STUB_LOG'"
 done
 
+# The two section holds are separate: census-sections holds only the census upload, and
+# sections only the HIV and syphilis uploads.
+printf 'census-sections\n' > "$work/census-sections-only"
+printf 'sections\n' > "$work/sections-only"
+for entry in "upload_sections.R sections" "upload_hiv_sections.R sections" "upload_census_sections.R census-sections"; do
+  set -- $entry; script=$1; kind=$2
+  for policy in census-sections-only sections-only; do
+    run "$script-$policy" "$work/$policy" "" Rscript "scripts/$script" "$nas"
+    if [[ "$policy" == "$kind-only" ]]; then
+      check "$script is held by a policy listing only $kind (exit 3, no release write)" \
+        test "$status" -eq 3 -a "$(writes)" -eq 0
+    else
+      check "$script is not held by a policy listing only ${policy%-only}: its first write reaches the stub" \
+        grep -qE '^release create .*--repo CIPHER-Epi/jheem-data' "$GH_STUB_LOG"
+    fi
+  done
+done
+
 for entry in "upload_raw_data.R|raw data release|data-raw-v0000.00.00" \
              "upload_manager_deps.R|dependency release|data-managers-v0000.00.00"; do
   IFS='|' read -r script what tag <<<"$entry"; what="$what $tag"
@@ -154,7 +172,7 @@ helper() { bash scripts/ci/publication_cleared.sh "$@" 2>/dev/null; }
 check "the live policy is readable and lists only known kinds" bash -c "
   [[ -s .github/publication-hold ]] && ! grep -vE '^(#|[[:space:]]*$)' .github/publication-hold | grep -vxFf <(grep -v '^#' '$all_held') | grep -q ."
 check "publication_cleared.sh: every listed kind is held (exit 1)" env PUBLICATION_HOLD_FILE="$all_held" bash -c '
-  for kind in sections raw-data manager-deps manager-builds census-builds manager-promotion census-promotion; do
+  for kind in sections census-sections raw-data manager-deps manager-builds census-builds manager-promotion census-promotion; do
     bash scripts/ci/publication_cleared.sh "$kind" 2>/dev/null; [[ $? -eq 1 ]] || exit 1
   done'
 check "publication_cleared.sh: a readable policy that lists nothing clears (exit 0)" \
@@ -164,10 +182,10 @@ grep -v '^census-' "$all_held" > "$work/census-cleared"
 grep -v '^manager-[bp]' "$all_held" > "$work/others-cleared"
 check "publication_cleared.sh: clearing the census clears only the census" bash -c "
   export PUBLICATION_HOLD_FILE='$work/census-cleared'; h() { bash scripts/ci/publication_cleared.sh \$1 2>/dev/null; }
-  h census-builds && h census-promotion && ! h manager-builds && ! h manager-promotion && ! h sections"
+  h census-sections && h census-builds && h census-promotion && ! h manager-builds && ! h manager-promotion && ! h sections"
 check "publication_cleared.sh: clearing HIV and syphilis leaves the census held" bash -c "
   export PUBLICATION_HOLD_FILE='$work/others-cleared'; h() { bash scripts/ci/publication_cleared.sh \$1 2>/dev/null; }
-  h manager-builds && h manager-promotion && ! h census-builds && ! h census-promotion"
+  h manager-builds && h manager-promotion && ! h census-sections && ! h census-builds && ! h census-promotion"
 for policy in "${invalid[@]}"; do
   check "publication_cleared.sh: a $(basename "$policy") file holds every kind (exit 2)" bash -c "
     PUBLICATION_HOLD_FILE='$policy' bash scripts/ci/publication_cleared.sh sections 2>/dev/null; [[ \$? -eq 2 ]]"

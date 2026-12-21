@@ -10,7 +10,7 @@ shared	commoncode/additional_locations_of_interest.R	Sourced by the HIV merge
 shared	applications/EHE/ehe_ontology_mappings.R	Application-owned (blob 0f9f945ae58666381225ce3298664de517e614ec at the source commit); sourced verbatim by the HIV consumer check, which records its digest, and by Ryan White processing. Recheck against the application source at final sync.
 edited	scripts/upload_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
 edited	scripts/upload_hiv_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
-edited	scripts/upload_census_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
+edited	scripts/upload_census_sections.R	Releases go to this repository; publication hold (census-sections, its own kind) before the first write (dry run unchanged)
 edited	scripts/upload_raw_data.R	Releases go to this repository; publication hold before any release lookup, archive or upload
 edited	scripts/upload_manager_deps.R	Releases go to this repository; publication hold before the first write
 edited	.github/create-releases.sh	Publication hold before the release is created; link to this repository
