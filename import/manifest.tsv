@@ -1,7 +1,7 @@
 # Source import from tfojo1/jheem_analyses (see import/README.md); checked by import/check_source.py.
 # Columns: kind, path (a trailing / covers a directory), reason. Tab-separated.
 # Every file in the import scope that is not listed here is byte-identical to the source.
-source	tfojo1/jheem_analyses@e4adaa4cfc2e68873e9cab1099be05dafda17715
+source	tfojo1/jheem_analyses@2dcbc6011bd8469aa32c5aaf0e92ddc00b0dc2d2
 scope	data_processing/	Manager source: section processing, merges, QA, validation, other managers
 scope	scripts/	Upload and CI helpers and the operator guide
 scope	.github/	Build and promote workflows and release helpers
@@ -31,6 +31,7 @@ edited	data_processing/census.manager/summarize_candidate.R	Without consumer rep
 edited	data_processing/census.manager/ci/config.sh	The build's product is the Full Census Manager, with the smaller Census Manager as its second file; runs test_summarize_candidate.R and test_census_products.R
 edited	data_processing/census.manager/ci/merge.sh	Makes the smaller census from the merged one, in a second process
 edited	data_processing/census.manager/README.md	The two files; the SHIELD check runs after the build and is required at promotion
+edited	data_processing/census.manager/census.processing.for.merging/census.manager.merge.R	Doesn't source create.smaller.census.manager.R at the end (Zoe, 12-10): the build makes the smaller census from the file it has just merged (ci/merge.sh, make_census_pair.R), with the same rules except that every year of total population is kept
 edited	data_processing/hiv.surveillance.manager/README.md	Builds publish from main; the census input (blank: the declared release); the merge's local census reads (the declared Full Census Manager)
 edited	data_processing/syphilis.manager/section3_cached.census.data.R	Loads the Full Census Manager (full_census_reads.R): the declared release through the analysis checkout's manager loader (../jheem_analyses/commoncode/cache_manager.R), or FULL_CENSUS_MANAGER_FILE / FULL_CENSUS_RELEASE, checked for the tables it and section3_cached.fertility.data.R read; never the ordinary census
 edited	data_processing/hiv.surveillance.manager/hiv.surveillance.processing.for.merging/section.1.processing.R	The adult-population census is the Full Census Manager (full_census_reads.R: the declared release, or FULL_CENSUS_MANAGER_FILE / FULL_CENSUS_RELEASE), checked for the tables adult.population.00.25.R reads; not the ordinary cached census.manager.rdata
@@ -74,6 +75,7 @@ excluded:data	data_processing/hiv.surveillance.manager/age_regroup_substate_regi
 excluded:data	data_processing/cdc_atlas/varvals.json	Cached CDC Atlas API response; load_cdc.R downloads it when missing
 excluded:data	data_processing/cdc_atlas/varvals_full.json	Cached CDC Atlas API response, written with varvals.json
 excluded:data	data_processing/ryan.white.data.manager/validation/reports/	Generated reports (output of validation/compare_managers.R)
+excluded:replaced	data_processing/census.manager/create.smaller.census.manager.R	Zoe's smaller census (12-10). Replaced by census.manager.products.R and make_census_pair.R: the same rules, made from the merged file rather than the promoted census, keeping total population for 2000-2007 (SHIELD's decade weights need every year)
 excluded:application	data_processing/census.manager/check_consumers.R	SHIELD consumer check: runs application source. Pending here; the application side runs it.
 excluded:application	data_processing/census.manager/ci/inputs.sh	Input of the SHIELD consumer check (applications/SHIELD/data_managers.csv)
 excluded:application	data_processing/census.manager/ci/consumers.sh	Runs the SHIELD consumer check
