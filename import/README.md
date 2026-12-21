@@ -1,16 +1,49 @@
 # Data manager source imported from tfojo1/jheem_analyses
 
 The data manager code in this repository (`data_processing/`, `scripts/`, the build and
-promote workflows in `.github/`) was imported from
-[`tfojo1/jheem_analyses@e4adaa4c`](https://github.com/tfojo1/jheem_analyses/tree/e4adaa4cfc2e68873e9cab1099be05dafda17715)
-at the same paths, so the section scripts, NAS (`Q:`) paths, upload commands and workflow
-names work as they did. [`manifest.tsv`](manifest.tsv) lists every file that was edited
-for the move or left out, with the reason. Every other imported file is byte-identical to
-the source. [`check_source.py`](check_source.py) checks this against the source commit,
-and the **Test: imported code, publication holds and build steps** workflow runs it on pull requests.
+promote workflows in `.github/`) was imported from `tfojo1/jheem_analyses@e4adaa4c` on
+December 9, 2026, at the same paths, so the section scripts, NAS (`Q:`) paths, upload
+commands and workflow names work as they did. Edits made there since are carried across
+(below); the source is now
+[`tfojo1/jheem_analyses@2dcbc601`](https://github.com/tfojo1/jheem_analyses/tree/2dcbc6011bd8469aa32c5aaf0e92ddc00b0dc2d2)
+(December 21). [`manifest.tsv`](manifest.tsv) lists every file that was edited for the
+move or left out, with the reason. Every other imported file is byte-identical to the
+source. [`check_source.py`](check_source.py) checks this against the source commit, and
+the **Test: imported code, publication holds and build steps** workflow runs it on pull
+requests.
 
 Until the agreed switch, managers are still built, released and promoted in
 `tfojo1/jheem_analyses`, and manager code is edited there.
+
+## Carrying edits from tfojo1/jheem_analyses
+
+Do this before building a manager here, and before each manager moves. With a checkout of
+`tfojo1/jheem_analyses` at `$SRC`, `OLD` the manifest's `source` commit and `NEW` the
+commit to carry:
+
+1. **List what changed** in the import scope:
+   `git -C $SRC diff --name-status $OLD $NEW -- data_processing scripts .github`, plus the
+   manifest's `shared` paths.
+2. **Bring each file across.** A file the manifest doesn't list: copy the new version
+   (`git -C $SRC show $NEW:<path> > <path>`). A file listed as `edited`: apply the change
+   to our edited copy by hand (`git merge-file <path> <old version> <new version>`), and keep
+   its reason current. A new file: copy it, or list it as excluded with the reason if this
+   repository replaces it or it belongs to an application. A deleted file: delete it.
+3. **Point the manifest's `source` line at `NEW`** and run
+   `python3 -I import/check_source.py --source-git-dir $SRC`. It passes only if every file
+   equals `NEW` except the listed edits.
+4. **Check that no listed edit hides a change.** Every `edited` path that changed between
+   `OLD` and `NEW` must be one you merged by hand in step 2:
+   `awk -F'\t' '$1=="edited"{print $2}' import/manifest.tsv | while read p; do [ "$(git -C $SRC rev-parse -q --verify $OLD:"$p")" = "$(git -C $SRC rev-parse -q --verify $NEW:"$p")" ] || echo "$p"; done`
+
+The December 21 carry (`e4adaa4c` to `2dcbc601`) brought across 10 of the 12 R files Zoe
+changed on December 9, 10 and 17, and the syphilis spec, which that build updated four
+times. The other two, both census, were left out on purpose. The merge's new last line
+sources her smaller-census script, which loads the promoted census rather than the merged
+one and writes to `Q:`. The script itself is replaced by `census.manager.products.R` and
+`make_census_pair.R`, which apply the same rules to the file the build has just merged and
+keep total population for 2000–2007. `.gitignore` also changed there, only for
+application files, so nothing of it was carried.
 
 ## Checkout layout
 
