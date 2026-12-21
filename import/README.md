@@ -38,12 +38,12 @@ commit to carry:
 
 The December 21 carry (`e4adaa4c` to `2dcbc601`) brought across 10 of the 12 R files Zoe
 changed on December 9, 10 and 17, and the syphilis spec, which that build updated four
-times. The other two, both census, were left out on purpose. (`.gitignore` also changed
-there, only for application files, so nothing of it was carried.) The merge's last line sources her smaller-census
-script, which loads the promoted census rather than the merged one and writes to `Q:`.
-The script itself is replaced by `census.manager.products.R` and `make_census_pair.R`,
-which apply the same rules to the file the build has just merged and keep total population
-for 2000–2007.
+times. The other two, both census, were left out on purpose. The merge's new last line
+sources her smaller-census script, which loads the promoted census rather than the merged
+one and writes to `Q:`. The script itself is replaced by `census.manager.products.R` and
+`make_census_pair.R`, which apply the same rules to the file the build has just merged and
+keep total population for 2000–2007. `.gitignore` also changed there, only for
+application files, so nothing of it was carried.
 
 ## Checkout layout
 
