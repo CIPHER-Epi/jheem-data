@@ -14,7 +14,7 @@
 # (every step's console output); no made-up value in a held or rebuild summary; which
 # uploads would run; whether the spec commit is pushed (and touches only the spec); and
 # that only a cleared routine build from main asks for a release.
-# SYPHILIS_STEPS_TO_CONSOLE=true (the hosted Syphilis log safety check): each step's output is
+# SYPHILIS_STEPS_TO_CONSOLE=true (the hosted syphilis log test, syphilis-log-safety-check.yml): each step's output is
 # also printed to this process's console, i.e. the job log, as the build would print it, and
 # the compact summaries of held and rebuild scenarios are appended to the job's step summary
 # ($GITHUB_STEP_SUMMARY), so GitHub's problem matchers, log and summary see the real output.

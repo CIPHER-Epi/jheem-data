@@ -1,23 +1,23 @@
 # JHEEM data managers
 
-Builds and validation for JHEEM data managers.
+Builds, checks and releases for the JHEEM data managers: census, HIV surveillance and
+syphilis. The code was imported from `tfojo1/jheem_analyses` on December 9, 2026
+([import](import/README.md)). Until a manager moves here, it is built and promoted in
+[`tfojo1/jheem_analyses`](https://github.com/tfojo1/jheem_analyses/releases), and no
+analysis loads this repository's releases.
 
-## November 5 census build
+[`.github/publication-hold`](.github/publication-hold) lists what may not be published from
+here yet.
 
-On December 8, 2026, this repository rebuilt the November 5 census manager from its three published sections on a GitHub-hosted Linux runner. All 31 arrays matched the published manager across 155,371,656 cells. All 12 metadata fields checked also matched. [Build and comparison](https://github.com/CIPHER-Epi/jheem-data/actions/runs/48115327216) · [How to run it](census/README.md)
+## Workflows
 
-A second comparison checked whether the rebuild preserved the known changes since November 4. It found the same two missing years (2000 and 2020) in the census deaths table and the same changes to the `details` and `url` metadata. [Original November 5 release](https://github.com/tfojo1/jheem_analyses/releases/tag/census-manager-v2026.11.05)
+| In the Actions tab | What it does |
+|---|---|
+| **Build Census Manager**, **Build HIV Surveillance Manager**, **Build Syphilis Manager** | Build a manager from its uploaded sections, compare it with the promoted one, and publish a dated pre-release (when its hold allows) |
+| **Promote Census Manager**, **Promote HIV Surveillance Manager**, **Promote Syphilis Manager** | Make a dated build the one people get (`-latest`) |
+| **Census SHIELD Check** | Started by Build Census Manager after each build. Start it by hand only to retry a check that gave no answer |
+| **Shared build steps** | The steps the Build workflows share. It can't be started by itself |
+| **Test: …** | Run by themselves on pull requests, with made-up data only |
 
-The workflow checks scientific equivalence with the published release. It keeps the rebuilt file on the runner. Application validation and promotion are separate steps.
-
-## Census reference inputs
-
-The manifest records the three census section files, the November 4 baseline and the published November 5 manager. Each row identifies a SHA-256 digest, the original release tag and the path used for comparison. The input check fetched all five files and verified each digest. [Input manifest](census/reference/2026-11-05.tsv) · [Input verification run](https://github.com/CIPHER-Epi/jheem-data/actions/runs/48111748672)
-
-To fetch or recheck the reference files locally, choose a directory outside your checkout and run:
-
-```sh
-bash scripts/fetch-census-reference.sh /path/to/census-reference
-```
-
-Historical releases and the current production builds are available in [jheem_analyses](https://github.com/tfojo1/jheem_analyses/releases).
+How to upload sections, build and promote: [`scripts/README.md`](scripts/README.md). The
+census build's checks: [`data_processing/census.manager/README.md`](data_processing/census.manager/README.md).

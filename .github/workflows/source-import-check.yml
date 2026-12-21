@@ -1,4 +1,4 @@
-name: Source import check
+name: "Test: imported code, publication holds and build steps"
 
 # Checks the import of data manager source from tfojo1/jheem_analyses (import/README.md):
 # every imported file is byte-identical to the source commit in import/manifest.tsv

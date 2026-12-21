@@ -1,4 +1,4 @@
-name: Manager Build (shared)
+name: Shared build steps (started by the Build workflows)
 
 # The section-to-final build that each Build * Manager workflow calls: download and
 # verify the section release and the baseline, merge in an isolated directory, compare

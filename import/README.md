@@ -7,7 +7,7 @@ at the same paths, so the section scripts, NAS (`Q:`) paths, upload commands and
 names work as they did. [`manifest.tsv`](manifest.tsv) lists every file that was edited
 for the move or left out, with the reason. Every other imported file is byte-identical to
 the source. [`check_source.py`](check_source.py) checks this against the source commit,
-and the **Source import check** workflow runs it on pull requests.
+and the **Test: imported code, publication holds and build steps** workflow runs it on pull requests.
 
 Until the agreed switch, managers are still built, released and promoted in
 `tfojo1/jheem_analyses`, and manager code is edited there.
@@ -63,7 +63,7 @@ lists each kind of release that is held:
   names the log and a fixed kind of error, quoting no log text
   (`scripts/summarize_build_failure.sh`). `scripts/ci/publication_plan.sh` decides this
   once per build; a rebuild of a release (`reference_release_tag`) is treated the same
-  way even once publishing is cleared. The **Log safety check** workflow shows this on
+  way even once publishing is cleared. The **Test: held builds keep data out of logs** workflows show this on
   GitHub's runner with fabricated output.
 - The promote workflows stop before changing any release.
 

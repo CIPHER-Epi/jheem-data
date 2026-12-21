@@ -1,4 +1,4 @@
-name: Log safety check
+name: "Test: held builds keep data out of logs (census, HIV)"
 
 # Checks on GitHub's own runner, with fabricated data only, that a held or reference build
 # keeps its data-bearing output in runner-local files and shows only fixed fields. Three
