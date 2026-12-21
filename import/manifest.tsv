@@ -68,10 +68,6 @@ added	scripts/ci/publication_plan.sh	What a build may publish and show (evidence
 added	.github/workflows/log-safety-check.yml	Checks on GitHub's runner, with fabricated output, that data-bearing output stays off public logs, annotations, summaries and artifacts
 added	validation/assess_reproduction.R	Whether a build reproduces its reference release (census/assessment.R's requirements plus a completed, complete comparison of exactly these files)
 added	tests/test_assess_reproduction.R	Reproduction assessment cases (synthetic)
-kept	.github/workflows/census-build.yml	Already in this repository (November census reproduction)
-kept	.github/workflows/verify-census-inputs.yml	Already in this repository
-kept	scripts/fetch-census-reference.sh	Already in this repository
-kept	scripts/install-r-packages.R	Already in this repository
 excluded:data	data_processing/syphilis.manager/data_quality_fix/operations/	Records of past data-quality fixes: binary backups and outputs with derived case counts. The fix scripts write new ones when run.
 excluded:data	data_processing/hiv.surveillance.manager/age_regroup_state.RData	Serialized derived data, read by nsduh_processing_new.R; written by nsduh.fixing.age.groups.by.state.R. Needs an approved location.
 excluded:data	data_processing/hiv.surveillance.manager/age_regroup_substate_region.RData	Serialized derived data, read by nsduh_processing_new.R; written by nsduh.fixing.age.groups.by.region.R. Needs an approved location.

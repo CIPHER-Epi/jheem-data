@@ -1,4 +1,4 @@
-name: Syphilis log safety check
+name: "Test: held builds keep data out of logs (syphilis)"
 
 # Checks on GitHub's own runner, with fabricated data only, what Build Syphilis Manager prints
 # and may write. tests/import/test_syphilis_workflow.R runs that workflow's own steps, from the

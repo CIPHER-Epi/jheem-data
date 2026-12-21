@@ -52,7 +52,7 @@ expected_outcomes <- list(
       added = setNames(list(), character()), removed = list(year = list("2000", "2020")))))
 )
 
-# A report as census/compare.R writes it, read back as census/assess.R reads it.
+# A report as census/compare.R writes it, read back from JSON.
 report_via_json <- function(reference, candidate) {
   path <- tempfile(fileext = ".json")
   report <- compare_managers(reference, candidate)

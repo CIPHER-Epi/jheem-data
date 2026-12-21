@@ -5,7 +5,7 @@
 # The report records the structural comparison (the reference's outcomes, sources,
 # ontologies, stratifications and dimension values), the value comparison of every
 # shared array, and the comparison of the stored data and verified metadata fields
-# (validation/). It is assessed against the expected outcome by census/assess.R.
+# (validation/). validation/assess_reproduction.R judges it.
 # Only counts are printed; the report itself stays with the build.
 
 args <- commandArgs(trailingOnly = TRUE)
