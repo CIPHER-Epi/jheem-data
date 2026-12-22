@@ -24,19 +24,24 @@ CENSUS_ASSET=$(census_asset "$CENSUS_EXACT")
 CENSUS_FILE=_ci_inputs/census/$CENSUS_ASSET
 SYPHILIS_TAG="${SYPHILIS_CONSUMER_RELEASE:-syphilis-manager-latest}"
 [[ "$SYPHILIS_TAG" =~ ^syphilis-manager-[a-zA-Z0-9._-]+$ ]]
+# Each alias is resolved once, to the dated release it names, and that release is what is
+# downloaded and recorded (review 12-22, #7): a promotion during the build can't give the
+# recorded tag and the bytes different dates.
+RAW_EXACT=$(dated_release "$RAW_RELEASE" "Points to")
+[[ "$RAW_EXACT" =~ ^data-raw-v[0-9][0-9.]*$ ]] || { echo "$RAW_RELEASE names no dated raw data release"; exit 1; }
+# The syphilis manager's source registry is used by the adult-population import.
+SYPHILIS=$(dated_release "$SYPHILIS_TAG" "Promoted from")
+[[ "$SYPHILIS" =~ ^syphilis-manager-v[0-9][0-9.]*$ ]] || { echo "$SYPHILIS_TAG names no dated syphilis manager release"; exit 1; }
 
-download_verified "$RAW_RELEASE" data-raw-movement.tar.gz _ci_inputs/raw
+download_verified "$RAW_EXACT" data-raw-movement.tar.gz _ci_inputs/raw
 tar -xzf _ci_inputs/raw/data-raw-movement.tar.gz -C _ci_inputs/raw \
   --no-same-owner --no-same-permissions \
   data_raw/movement/county.to.county
 download_verified "$CENSUS_EXACT" "$CENSUS_ASSET" _ci_inputs/census
 CENSUS_SHA256=$(sha256sum "$CENSUS_FILE" | cut -d' ' -f1)
 { echo "CENSUS_INPUT_FILE=$CENSUS_FILE"; echo "CENSUS_INPUT_SHA256=$CENSUS_SHA256"; } >> "$GITHUB_ENV"
-# The syphilis manager's source registry is used by the adult-population import.
-SYPHILIS=$(dated_release "$SYPHILIS_TAG" "Promoted from")
-download_verified "$SYPHILIS_TAG" syphilis.manager.rdata _ci_inputs/consumer
+download_verified "$SYPHILIS" syphilis.manager.rdata _ci_inputs/consumer
 
-RAW_EXACT=$(dated_release "$RAW_RELEASE" "Points to")
 record_input raw_data_release "$RAW_RELEASE"
 record_input raw_data_exact "$RAW_EXACT"
 record_input census_release "$CENSUS_RELEASE"
