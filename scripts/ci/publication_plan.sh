@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What a manager build may publish and show, decided once from its settings and read by
 # each step of .github/workflows/manager-build.yml. Writes to GITHUB_OUTPUT:
-#   evidence_artifact  true only for a routine build once manager-builds is cleared: the
+#   evidence_artifact  true only for a routine build once its builds kind is cleared: the
 #                      ordinary upload of _ci_outputs (candidate, logs, reports)
 #   package_cache      true when cleared and the build is routine, or a reference rebuild
 #                      whose candidate a private caller keeps (its cache is private too)

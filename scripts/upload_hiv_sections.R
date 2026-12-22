@@ -134,7 +134,7 @@ if (dry.run) {
     quit(status = 0)
 }
 
-stop.if.publication.held("sections", script_dir, "HIV sections", REPO)
+stop.if.publication.held("hiv-sections", script_dir, "HIV sections", REPO)
 
 create.release <- function(tag, title, notes) {
     notes_file <- file.path(staging_dir, paste0(tag, "_notes.md"))

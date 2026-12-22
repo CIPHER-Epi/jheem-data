@@ -146,7 +146,7 @@ structural spec (`syphilis_manager_spec.json`, structure only).
   `source_ref`) and keep the candidate as its own private artifact (`retain_candidate`)
   for its application-side check. `scripts/ci/private_retention.sh` refuses unless
   GitHub reports the calling repository private and not this one. This repository's own
-  builds keep and publish nothing while `manager-builds` is held.
+  builds keep and publish nothing while their builds kind (`hiv-builds`, `syphilis-builds`) is held.
 - **SHIELD check (census).** SHIELD is application source, so it runs in the private analysis
   repository. The census build starts it through a GitHub App and records the answer on the
   release; Promote Census Manager requires a pass (`.github/workflows/census-shield-check.yml`,

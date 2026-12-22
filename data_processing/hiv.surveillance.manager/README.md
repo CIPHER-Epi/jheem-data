@@ -73,7 +73,7 @@ The build runs in an isolated workspace and never writes to shared storage. On
 with the manager, `CANDIDATE.md`, `input_identity.txt`, `build_status.json`, a
 validation-evidence archive, and `SHA256SUMS.txt`. Runs from other branches only
 upload a 30-day Actions artifact (while `.github/publication-hold` holds
-`manager-builds`, neither is published, and the merge's output stays on the runner). Publishing a build doesn't change what anyone
+`hiv-builds`, neither is published, and the merge's output stays on the runner). Publishing a build doesn't change what anyone
 loads; only the **Promote HIV Surveillance Manager** workflow moves
 `hiv-surveillance-manager-latest`.
 

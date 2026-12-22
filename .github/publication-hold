@@ -7,22 +7,27 @@
 # cleared, delete its line in a reviewed commit; keep this file in place. If this file is
 # missing, empty or unreadable, every kind is held.
 #
-# sections           HIV and syphilis section-file releases (scripts/upload_sections.R,
-#                    upload_hiv_sections.R)
+# hiv-sections       HIV section-file releases (scripts/upload_hiv_sections.R)
+# syphilis-sections  syphilis section-file releases (scripts/upload_sections.R)
 # census-sections    census section-file releases (scripts/upload_census_sections.R)
 # raw-data           data-raw releases (scripts/upload_raw_data.R)
 # manager-deps       dependency bundles (scripts/upload_manager_deps.R,
 #                    .github/create-releases.sh)
-# manager-builds     HIV and syphilis: candidate manager releases, build artifacts, and the
-#                    data-quality detail in build summaries (Build * Manager workflows)
+# hiv-builds         HIV: candidate manager releases, build artifacts, and the data-quality
+#                    detail in build summaries (Build HIV Surveillance Manager)
+# syphilis-builds    the same for Build Syphilis Manager
 # census-builds      the same for Build Census Manager, and the SHIELD check's result on
 #                    its releases (Census SHIELD Check)
-# manager-promotion  HIV and syphilis: *-manager-latest releases (Promote * Manager)
+# hiv-promotion      hiv-surveillance-manager-latest (Promote HIV Surveillance Manager)
+# syphilis-promotion syphilis-manager-latest (Promote Syphilis Manager)
 # census-promotion   full-census-manager-latest and census-manager-latest (Promote Census
 #                    Manager)
 
-sections
+hiv-sections
+syphilis-sections
 raw-data
 manager-deps
-manager-builds
-manager-promotion
+hiv-builds
+syphilis-builds
+hiv-promotion
+syphilis-promotion

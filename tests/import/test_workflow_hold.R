@@ -1,9 +1,9 @@
 # Every step in .github/workflows that publishes (creates, uploads, moves or deletes a
 # release, or uploads an artifact) is under the publication hold:
-#   - in a build, it runs only when the build's hold step (id: hold, kind manager-builds)
-#     says the kind is not held (census-builds for the census, manager-builds for the others);
-#   - in a promotion, a hold step (kind manager-promotion, or census-promotion for the
-#     census) that stops the job comes first.
+#   - in a build, it runs only when the build's hold step (id: hold) says the manager's kind
+#     is not held (census-builds, hiv-builds or syphilis-builds);
+#   - in a promotion, a hold step (census-promotion, hiv-promotion or syphilis-promotion)
+#     that stops the job comes first.
 # A step also publishes if a script it runs does (scripts/ci/*.sh, such as promote_census.sh).
 # Also: the build and promote workflows run only when dispatched (or called), and while
 # held a build's run summary leaves out the data-quality detail. Each hold step is also
@@ -33,13 +33,14 @@ publishes <- function(step) {
 }
 # The kind each workflow's hold step must ask about. The shared build asks for the census's
 # own kind when it builds the census (CENSUS.KIND, run below for both managers).
-CENSUS.KIND <- 'case "$MANAGER_DIR" in census.manager) kind=census-builds ;; *) kind=manager-builds ;; esac'
+CENSUS.KIND <- 'case "$MANAGER_DIR" in census.manager) kind=census-builds ;; *) kind=hiv-builds ;; esac'
 build.kind <- function(name) switch(name,
   "manager-build.yml" = paste0(CENSUS.KIND, "\nif bash scripts/ci/publication_cleared.sh \"$kind\"; then"),
   "census-shield-check.yml" = "publication_cleared.sh census-builds",
-  "publication_cleared.sh manager-builds")
+  "publication_cleared.sh syphilis-builds")
 promotion.kind <- function(name)
-  paste("publication_cleared.sh", if (name == "promote-census-manager.yml") "census-promotion" else "manager-promotion")
+  paste("publication_cleared.sh", switch(name, "promote-census-manager.yml" = "census-promotion",
+                                       "promote-hiv-surveillance-manager.yml" = "hiv-promotion", "syphilis-promotion"))
 open.writes <- c("build-syphilis-manager.yml" = "Auto-update spec")
 
 check.workflows <- function(dir) {
@@ -136,7 +137,8 @@ run.hold.step <- function(script, policy, manager = "hiv.surveillance.manager") 
   switch(policy,
          held = file.copy(ALL.HELD, hold),
          "census-cleared" = writeLines(grep("^census-", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
-         "others-cleared" = writeLines(grep("^manager-[bp]", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
+         "hiv-cleared" = writeLines(grep("^hiv-", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
+         "syphilis-cleared" = writeLines(grep("^syphilis-", readLines(ALL.HELD), value = TRUE, invert = TRUE), hold),
          cleared = , "no-helper" = writeLines("# every hold lifted (test fixture)", hold),
          missing = NULL,
          empty = file.create(hold),
@@ -193,26 +195,28 @@ result <- check.workflows(".github/workflows")
 if (length(hold.steps) != 6L) result$failures <- c(result$failures,
   sprintf("found %d workflow hold steps; expected 6", length(hold.steps)))
 result$failures <- c(result$failures, check.hold.steps(hold.steps))
-# The census is cleared alone, and clearing HIV and syphilis leaves the census held.
-census.steps <- list("manager-build.yml" = c("census.manager", "hiv.surveillance.manager"),
-                     "census-shield-check.yml" = c("census.manager", NA), "promote-census-manager.yml" = c("census.manager", NA),
-                     "build-syphilis-manager.yml" = c(NA, "syphilis.manager"),
-                     "promote-hiv-surveillance-manager.yml" = c(NA, "hiv.surveillance.manager"),
-                     "promote-syphilis-manager.yml" = c(NA, "syphilis.manager"))
-stopifnot(setequal(names(census.steps), names(hold.steps)))
-for (name in names(census.steps)) for (is.census in c(TRUE, FALSE)) {
-  manager <- census.steps[[name]][[if (is.census) 1L else 2L]]
-  if (is.na(manager)) next
-  for (policy in c("census-cleared", "others-cleared")) {
+# Each manager is cleared alone: a workflow's hold step lets its own manager publish when that
+# manager's kinds are cleared, and stays held when another manager's are.
+manager.steps <- list("manager-build.yml" = c(census = "census.manager", hiv = "hiv.surveillance.manager"),
+                      "census-shield-check.yml" = c(census = "census.manager"),
+                      "promote-census-manager.yml" = c(census = "census.manager"),
+                      "build-syphilis-manager.yml" = c(syphilis = "syphilis.manager"),
+                      "promote-hiv-surveillance-manager.yml" = c(hiv = "hiv.surveillance.manager"),
+                      "promote-syphilis-manager.yml" = c(syphilis = "syphilis.manager"))
+stopifnot(setequal(names(manager.steps), names(hold.steps)))
+for (name in names(manager.steps)) for (group in names(manager.steps[[name]])) {
+  manager <- manager.steps[[name]][[group]]
+  for (cleared in c("census", "hiv", "syphilis")) {
+    policy <- paste0(cleared, "-cleared")
     outcome <- run.hold.step(hold.steps[[name]], policy, manager)
-    expected <- if (is.census == (policy == "census-cleared")) "publish" else "held"
+    expected <- if (cleared == group) "publish" else "held"
     if (!identical(outcome, expected)) result$failures <- c(result$failures,
       sprintf("%s for %s with %s: %s, expected %s", name, manager, policy, outcome, expected))
   }
 }
 # Negative control: a caller that counts only a listed kind as held, and so takes a read
 # error or a missing helper for clearance, must be caught.
-lenient <- paste('bash scripts/ci/publication_cleared.sh manager-builds || status=$?',
+lenient <- paste('bash scripts/ci/publication_cleared.sh hiv-builds || status=$?',
                  'if [[ "${status:-0}" -eq 1 ]]; then echo "held=true" >> "$GITHUB_OUTPUT";',
                  'else echo "held=false" >> "$GITHUB_OUTPUT"; fi', sep = "\n")
 if (!length(check.hold.steps(list(lenient = lenient))))
