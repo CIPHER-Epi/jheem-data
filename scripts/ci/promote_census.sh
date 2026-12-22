@@ -15,12 +15,17 @@
 #     (or an "inconclusive" record from before that change), a written reason is accepted
 #     instead and kept in both aliases' notes. A "fail", a record for other files or one
 #     that can't be read is never overridden: run the check again, or build again.
+#   - it runs from main (GITHUB_REF), and main's publication hold, read again just before
+#     the first write, still clears census-promotion. A run from an older commit, or a rerun,
+#     can't promote after main has put the hold back.
 # The full file goes first, so an interrupted promotion never leaves a new smaller census
 # with an older full one. Running it again finishes the job.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 stop() { echo "ERROR: $*"; echo "Nothing was changed."; exit 1; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+[[ "${GITHUB_REF:-}" == refs/heads/main ]] \
+  || stop "Promote runs from main only; this run is from ${GITHUB_REF:-an unknown ref}. Start it again with main selected."
 
 tag="${REQUESTED_TAG//[[:space:]]/}"
 if [[ -z "$tag" ]]; then
@@ -75,6 +80,12 @@ case "$result" in
     stop "the SHIELD check record on $smaller_tag can't be read. Run the Census SHIELD Check workflow again with this tag." ;;
 esac
 echo "SHIELD check: $check"
+
+# The hold as it is on main now, not the copy this run checked out.
+gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/.github/publication-hold?ref=main" \
+  > "$work/main-hold" 2> /dev/null || stop "main's publication hold (.github/publication-hold) can't be read"
+PUBLICATION_HOLD_FILE="$work/main-hold" bash "$here/publication_cleared.sh" census-promotion 2> /dev/null \
+  || stop "census-promotion is held on main (.github/publication-hold)"
 
 set -E
 trap 'echo "ERROR: the promotion stopped part way. Run it again with tag $smaller_tag to finish it."' ERR

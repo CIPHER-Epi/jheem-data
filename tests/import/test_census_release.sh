@@ -105,10 +105,15 @@ record() {  # <result> [detail]
   bash scripts/ci/census_pair.sh record "$work/pair/pair.json" "$work/answer.json" https://example.org/run > "$work/record.txt" 2>&1
 }
 edit_record() { jq "$1" "$releases/$A/assets/shield_check.json" > "$work/edited" && cp "$work/edited" "$releases/$A/assets/shield_check.json"; }
-promote() {  # [tag] [reviewed] [reason]
+# Main's publication hold as Promote reads it through the API (fixtures/stub_gh.py): census-promotion
+# cleared, unless a test says otherwise.
+printf '# main, for the tests\nsections\nmanager-builds\n' > "$work/main-cleared"
+printf '# main, for the tests\nsections\ncensus-promotion\n' > "$work/main-held"
+export STUB_MAIN_HOLD="$work/main-cleared"
+promote() {  # [tag] [reviewed] [reason]   (PROMOTE_REF: the run's ref, main by default)
   : > "$GH_LOG"
   REQUESTED_TAG=${1-$A} REVIEWED_CHANGES=${2:-false} NO_CHECK_REASON=${3:-} GITHUB_STEP_SUMMARY="$work/promote-summary.md" \
-    bash scripts/ci/promote_census.sh > "$work/promote.txt" 2>&1
+    GITHUB_REF=${PROMOTE_REF:-refs/heads/main} bash scripts/ci/promote_census.sh > "$work/promote.txt" 2>&1
 }
 refused() {  # <description> <what the message must say> <promote arguments ...>
   local d=$1 says=$2 before after; shift 2
@@ -170,6 +175,11 @@ refused "a tag that isn't a dated census" "is not a dated census release" census
 echo '{"needs_review": true}' > "$releases/$FA/assets/build_status.json"
 (cd "$releases/$FA/assets" && sha256sum $(ls | grep -v SHA256SUMS) > SHA256SUMS.txt)
 refused "structural removals not reviewed, though the check passed" "Review its release notes"
+
+# Only from main, and only while main still clears census-promotion (review 12-22, finding 10)
+PROMOTE_REF=refs/heads/clearance-branch refused "a run from another branch" "Promote runs from main only" "$A" true
+STUB_MAIN_HOLD="$work/main-held" refused "cleared on the run's commit, held on main now" "census-promotion is held on main" "$A" true
+STUB_MAIN_HOLD="$work/missing" refused "main's hold can't be read" "can't be read" "$A" true
 
 # What does get promoted
 check "promoted: a pass, with the removals reviewed" promote "$A" true

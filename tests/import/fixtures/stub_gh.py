@@ -80,6 +80,16 @@ def private_run(path):
 if args[0] == "api":
     opts, rest = options(args[1:], {"-H", "-X", "--jq", "--input"})
     path = rest[0]
+    if "/contents/" in path:
+        # A file on a branch, raw (promote_census.sh reads main's publication hold). Served from
+        # STUB_MAIN_HOLD; anything else, or no such file, is a 404.
+        need("repo-token")
+        wanted = "repos/CIPHER-Epi/jheem-data/contents/.github/publication-hold?ref=main"
+        held = env.get("STUB_MAIN_HOLD", "")
+        if path != wanted or opts.get("-H") != "Accept: application/vnd.github.raw+json" or not os.path.isfile(held):
+            die("HTTP 404")
+        sys.stdout.write(open(held).read())
+        sys.exit(0)
     if "/actions/" in path:
         need("app-token")
         if not path.startswith("repos/CIPHER-Epi/jheem_analyses/actions/"):
