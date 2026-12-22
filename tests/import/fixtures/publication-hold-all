@@ -1,10 +1,13 @@
 # Every kind held, for the tests. The live policy is .github/publication-hold, whose lines are
 # deleted one by one as kinds are cleared; the tests must hold whatever it says then.
-sections
+hiv-sections
+syphilis-sections
 census-sections
 raw-data
 manager-deps
-manager-builds
+hiv-builds
+syphilis-builds
 census-builds
-manager-promotion
+hiv-promotion
+syphilis-promotion
 census-promotion

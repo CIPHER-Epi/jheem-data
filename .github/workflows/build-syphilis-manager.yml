@@ -23,7 +23,7 @@ name: Build Syphilis Manager
 # through scripts/ci/quiet_step.sh with its output in a file under _ci_outputs on the
 # runner, which is discarded after the run; the job log gets fixed labels, counts, results
 # and digests. What a build may publish and show is decided once
-# (scripts/ci/publication_plan.sh): while .github/publication-hold holds manager-builds, or
+# (scripts/ci/publication_plan.sh): while .github/publication-hold holds syphilis-builds, or
 # for a rebuild, the run summary is compact (scripts/ci/syphilis_summary.sh), a failure
 # summary gives a fixed category, and nothing is uploaded, cached or released. A routine
 # build once cleared shows its validation report and the detailed failure summary,
@@ -121,18 +121,18 @@ jobs:
             || { echo "cran_snapshot_date must be YYYY-MM-DD"; exit 1; }
 
       - name: Check the publication hold
-        # .github/publication-hold: while 'manager-builds' is held, this build publishes no
+        # .github/publication-hold: while 'syphilis-builds' is held, this build publishes no
         # release or artifact.
         id: hold
         # Only an explicit clearance publishes: a missing or unreadable hold file, or any
         # failure of the check, leaves the build held.
         run: |
-          if bash scripts/ci/publication_cleared.sh manager-builds; then
+          if bash scripts/ci/publication_cleared.sh syphilis-builds; then
             echo "held=false" >> "$GITHUB_OUTPUT"
           else
             echo "held=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Publication hold (manager-builds): no release or artifact is published from this build; see .github/publication-hold"
-            echo "> **Publication hold** (\`manager-builds\`): this build publishes no release or artifact from this repository yet; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Publication hold (syphilis-builds): no release or artifact is published from this build; see .github/publication-hold"
+            echo "> **Publication hold** (\`syphilis-builds\`): this build publishes no release or artifact from this repository yet; see \`.github/publication-hold\`." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Decide what this build may publish
@@ -232,7 +232,7 @@ jobs:
         shell: Rscript {0}
 
       - name: Save R packages
-        # Only when manager-builds is not held and the build is routine
+        # Only when syphilis-builds is not held and the build is routine
         # (scripts/ci/publication_plan.sh): a held build or a rebuild leaves no cache.
         if: steps.packages.outputs.cache-hit != 'true' && steps.hold.outputs.held == 'false' && steps.plan.outputs.package_cache == 'true'
         uses: actions/cache/save@v4
@@ -541,7 +541,7 @@ jobs:
           echo "Build failed; the summary page names the step and the kind of error."
 
       - name: Upload build artifacts
-        # A routine build once 'manager-builds' is cleared (scripts/ci/publication_plan.sh);
+        # A routine build once 'syphilis-builds' is cleared (scripts/ci/publication_plan.sh);
         # never while held, nor for a rebuild.
         if: always() && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'
         uses: actions/upload-artifact@v4
@@ -569,7 +569,7 @@ jobs:
 
       - name: Create versioned release
         # Runs from other branches are checks only and never publish; nor does any run
-        # while 'manager-builds' is held (.github/publication-hold), nor a rebuild.
+        # while 'syphilis-builds' is held (.github/publication-hold), nor a rebuild.
         if: success() && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
         env:
           SPEC_ACTION: ${{ steps.validation.outputs.spec_action }}

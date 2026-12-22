@@ -4,7 +4,7 @@
 #     comparisons, the reproduction assessment, the consumer, quality and summary steps)
 #     runs through scripts/ci/quiet_step.sh, and none is piped to tee or the console;
 #   - the failure summary (scripts/summarize_build_failure.sh) goes to the step summary only;
-#   - the package cache is restored only; it is saved only when manager-builds is not held;
+#   - the package cache is restored only; it is saved only when the build's kind (hiv-builds, census-builds) is not held;
 #   - a rebuild of an existing release (reference_release_tag) never publishes;
 #   - the run summary and failure summary show detail only when the publication plan says
 #     "full" (a routine build once cleared), and are compact otherwise;
@@ -92,7 +92,7 @@ check_build <- function(file) {
     uses <- steps[[i]]$uses %||% ""
     if (grepl("^actions/cache@", uses)) fail(names[[i]], ": actions/cache saves a cache after every build")
     if (grepl("^actions/cache/save@", uses) && !grepl("steps.hold.outputs.held == 'false'", steps[[i]][["if"]] %||% "", fixed = TRUE))
-      fail(names[[i]], ": the package cache is saved while manager-builds may be held")
+      fail(names[[i]], ": the package cache is saved while the build may be held")
   }
   for (k in names(seen)[!seen]) fail("no step runs ", DATA_COMMANDS[[k]])
   release <- Filter(function(s) identical(s$name, HANDOVER), steps)
