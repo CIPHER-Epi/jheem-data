@@ -365,10 +365,11 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci/manager_build.sh
-          # Compare against the promoted manager, or a dated release named directly.
+          # Compare against the promoted manager, or a dated release named directly: resolved
+          # once, and that dated release downloaded (a promotion meanwhile can't mix them up).
           BASELINE=$(dated_release "$BASELINE_TAG" "Promoted from")
           [[ "$BASELINE" =~ $BASELINE_PATTERN ]] || { echo "Baseline '$BASELINE' is not a $RELEASE_STEM release"; exit 1; }
-          fetch_manager "$BASELINE_TAG" _ci_inputs/baseline
+          fetch_manager "$BASELINE" _ci_inputs/baseline
           echo "BASELINE_RELEASE=$BASELINE" >> "$GITHUB_ENV"
 
           {

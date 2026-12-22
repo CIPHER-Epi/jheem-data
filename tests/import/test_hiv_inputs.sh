@@ -40,6 +40,10 @@ release "$OLD" syphilis-manager-latest "**Promoted from:** \`syphilis-manager-v2
 release "$NEW" data-raw-latest "**Points to:** \`data-raw-v2027.01.01\`" "data-raw-movement.tar.gz=$box/movement.tar.gz"
 release "$NEW" census-manager-latest "**Promoted from:** \`census-manager-v2027.01.01\`" "census.manager.rdata=census-new"
 release "$NEW" syphilis-manager-latest "**Promoted from:** \`syphilis-manager-v2027.01.02\`" "syphilis.manager.rdata=syphilis-new"
+# The dated releases the aliases name (each alias is resolved once, then its dated release read).
+release "$NEW" data-raw-v2027.01.01 "" "data-raw-movement.tar.gz=$box/movement.tar.gz"
+release "$NEW" syphilis-manager-v2027.01.02 "" "syphilis.manager.rdata=syphilis-new"
+release "$NEW" syphilis-manager-v2027.01.03 "" "syphilis.manager.rdata=syphilis-newer"
 sha() { sha256sum "$box/hosts/$(slug "$1")/$2/$3" | cut -d' ' -f1; }
 printf '# fixture list\n%s\t%s\t%s\t%s\n' \
   data-raw-v2026.11.05 data-raw-movement.tar.gz "$OLD" "$(sha "$OLD" data-raw-v2026.11.05 data-raw-movement.tar.gz)" \
@@ -68,9 +72,11 @@ case "$1 $2" in
     mkdir -p "$dir"; cp "$src" "$dir/" ;;
   "release view")
     tag=$3; repo=$5; echo "$repo $tag" >> "$box/calls"
-    f="$box/hosts/$(printf '%s' "$repo" | sed 's#/#__#')/$tag/release.json"
+    d="$box/hosts/$(printf '%s' "$repo" | sed 's#/#__#')/$tag"; f="$d/release.json"
     [[ -f "$f" ]] || { echo "release not found" >&2; exit 1; }
-    jq -r .body "$f" ;;
+    jq -r .body "$f"
+    # A promotion right after this lookup: the alias then names, and holds, another release.
+    if [[ -d "$d.promoted" ]]; then rm -rf "$d"; mv "$d.promoted" "$d"; fi ;;
   *) echo "stub gh: unexpected $*" >&2; exit 2 ;;
 esac
 STUB
@@ -116,6 +122,17 @@ check "a rebuild: recorded as the Dec 2 build recorded them" bash -c "
 check "a rebuild: the consumer's syphilis manager is the dated one" \
   cmp -s "$box/work-rebuild/_ci_inputs/consumer/syphilis.manager.rdata" "$box/hosts/$(slug "$OLD")/syphilis-manager-v2026.10.30/syphilis.manager.rdata"
 check "a rebuild: the build info names the dated consumer" grep -qF '| **Consumer check syphilis** | `syphilis-manager-v2026.10.30` |' "$box/work-rebuild/_ci_outputs/build_info_rows.md"
+
+# A promotion while the build runs (review 12-22, #7): the syphilis alias moves on right after
+# it is first looked up. What is recorded and what is downloaded must be the same release.
+cp -R "$box/hosts/$(slug "$NEW")/syphilis-manager-v2027.01.03" "$box/hosts/$(slug "$NEW")/syphilis-manager-latest.promoted"
+jq '.body = "**Promoted from:** `syphilis-manager-v2027.01.03`"' "$box/hosts/$(slug "$NEW")/syphilis-manager-latest/release.json" \
+  > "$box/hosts/$(slug "$NEW")/syphilis-manager-latest.promoted/release.json"
+run moving RAW_RELEASE=data-raw-latest CENSUS_RELEASE=
+check "a promotion during the build: inputs.sh succeeds" test $? -eq 0
+check "  the release recorded is the one downloaded" bash -c "
+  grep -qx 'syphilis_consumer_release=syphilis-manager-v2027.01.02' '$box/work-moving/_ci_outputs/input_identity.txt' &&
+  cmp -s '$box/work-moving/_ci_inputs/consumer/syphilis.manager.rdata' '$box/hosts/$(slug "$NEW")/syphilis-manager-v2027.01.02/syphilis.manager.rdata'"
 
 rm -rf "$box/hosts/$(slug "$NEW")/syphilis-manager-latest"
 run missing RAW_RELEASE=data-raw-latest CENSUS_RELEASE=
