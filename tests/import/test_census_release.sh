@@ -67,6 +67,12 @@ MANAGER_NAME="HIV Surveillance Manager" MANAGER_FILE=$SMALLER RELEASE_STEM=hiv-s
 check "a manager without a second file: one release, not a pre-release, no tag for the check" bash -c \
   "test -d '$releases/hiv-surveillance-manager-v2027.01.05' -a ! -e '$releases/hiv-surveillance-manager-v2027.01.05/prerelease' && ! grep -q paired_tag '$work/build-103/output'"
 
+check "the check's record and Promote share one lock, and neither cancels the other" Rscript -e '
+  y <- function(f) yaml::read_yaml(file.path(".github/workflows", f))
+  a <- y("census-shield-check.yml")$jobs$check$concurrency; b <- y("promote-census-manager.yml")$jobs$promote$concurrency
+  stopifnot(identical(a$group, "census-release-decision"), identical(b$group, a$group),
+            isFALSE(a[["cancel-in-progress"]]), isFALSE(b[["cancel-in-progress"]]))'
+
 # --- 2. One answer from whatever the private run does ----------------------------------------
 export CHECK_REPO=CIPHER-Epi/jheem_analyses CHECK_WORKFLOW=shield-census-check.yml CHECK_REF=census-check POLL_SECONDS=0
 check "the two releases are one pair" bash scripts/ci/census_pair.sh verify "$A" "$work/pair"
@@ -111,16 +117,32 @@ refused() {  # <description> <what the message must say> <promote arguments ...>
   check "refused, nothing changed: $d" test "$status" -ne 0 -a ! -s "$GH_LOG" -a "$before" = "$after"
   check "  and it says why" has "$work/promote.txt" "$says"
 }
-reset() { rm -rf "$releases/full-census-manager-latest" "$releases/census-manager-latest" "$releases/$A/assets/shield_check.json"; }
+reset() { rm -rf "$releases/full-census-manager-latest" "$releases/census-manager-latest" "$releases/$A/assets/shield_check.json" "$releases/$A/assets/shield_check_retry.json"; }
+recorded() { [[ "$(jq -r .result "$releases/$A/assets/${2:-shield_check.json}")" == "$1" ]]; }
 WHY="Private minutes used up until January"
 
 refused "no result" "there is no SHIELD check result"
 record fail
 refused "a fail" "the check failed"
 refused "a fail, with a written reason" "A reason doesn't override that" "$A" false "$WHY"
+# A check with no answer never replaces a conclusive one (review 12-22, finding 1).
+record inconclusive "no GitHub App token"
+check "a check with no answer after a fail leaves the fail recorded" recorded fail
+check "  and keeps the answerless check separately" recorded inconclusive shield_check_retry.json
+check "  and the notes say the fail stands" has "$releases/$A/body.md" "so the fail stands"
+refused "a fail, then a check with no answer, with a written reason" "A reason doesn't override that" "$A" false "$WHY"
+record pass
+check "a later pass replaces the fail" recorded pass
 record inconclusive "no answer within 50 minutes"
-refused "inconclusive" "was inconclusive"
-refused "inconclusive, with a blank reason" "was inconclusive" "$A" false "   "
+check "a check with no answer after a pass leaves the pass" recorded pass
+record fail
+check "a later fail replaces the pass" recorded fail
+refused "a pass, then a fail" "the check failed"
+reset
+record inconclusive "no answer within 50 minutes"
+check "a check with no answer and nothing before it records no decision" test ! -e "$releases/$A/assets/shield_check.json"
+refused "no answer" "gave no answer"
+refused "no answer, with a blank reason" "gave no answer" "$A" false "   "
 record pass
 for side in full smaller; do
   record pass; edit_record ".$side.sha256 = \"$(printf 'f%.0s' {1..64})\""

@@ -27,14 +27,14 @@ on:
 permissions:
   contents: write
 
-# One promotion at a time.
-concurrency:
-  group: promote-census-manager
-  cancel-in-progress: false
-
 jobs:
   promote:
     runs-on: ubuntu-24.04
+    # One promotion at a time, and never while a SHIELD check is recording its answer
+    # (census-shield-check.yml shares the group).
+    concurrency:
+      group: census-release-decision
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}

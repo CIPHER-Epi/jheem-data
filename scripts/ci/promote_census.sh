@@ -10,9 +10,11 @@
 #   - both releases exist, match their digests and are one build's pair (census_pair.sh);
 #   - the build's structural removals, if any, have been reviewed;
 #   - shield_check.json on the smaller file's release says "pass" for exactly these two
-#     files. With no record, or an "inconclusive" one for these files, a written reason is
-#     accepted instead and kept in both aliases' notes. A "fail", a record for other files
-#     or one that can't be read is never overridden: run the check again, or build again.
+#     files. It holds the last conclusive answer: a later check with no answer is kept
+#     separately (shield_check_retry.json) and never replaces it. With no conclusive answer
+#     (or an "inconclusive" record from before that change), a written reason is accepted
+#     instead and kept in both aliases' notes. A "fail", a record for other files or one
+#     that can't be read is never overridden: run the check again, or build again.
 # The full file goes first, so an interrupted promotion never leaves a new smaller census
 # with an older full one. Running it again finishes the job.
 set -euo pipefail
@@ -57,9 +59,14 @@ case "$result" in
   pass)
     check="passed ([run]($(jq -r '.run_url' "$record")))" ;;
   none|inconclusive)
-    [[ "$result" == none ]] && said="there is no SHIELD check result for $smaller_tag" || said="the SHIELD check of $smaller_tag was inconclusive"
+    if [[ "$result" == inconclusive || -f "$work/pair/smaller/shield_check_retry.json" ]]; then
+      said="the SHIELD check of $smaller_tag gave no answer"
+    else
+      said="there is no SHIELD check result for $smaller_tag"
+    fi
     [[ -n "$reason" ]] || stop "$said. Run the Census SHIELD Check workflow with this tag. If it can't be run, give a written reason."
-    check="not passed (${result/none/no result}). Promoted without it: $reason" ;;
+    got=${result/none/no result}; [[ -f "$work/pair/smaller/shield_check_retry.json" ]] && got="no answer"
+    check="not passed ($got). Promoted without it: $reason" ;;
   fail)
     stop "SHIELD's results differ with $smaller_tag: the check failed. A reason doesn't override that. Build again, or run the check again if it was at fault." ;;
   "other files")
