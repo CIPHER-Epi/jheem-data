@@ -125,7 +125,7 @@ record() {  # <result> [detail]
 edit_record() { jq "$1" "$releases/$A/assets/shield_check.json" > "$work/edited" && cp "$work/edited" "$releases/$A/assets/shield_check.json"; }
 # Main's publication hold as Promote reads it through the API (fixtures/stub_gh.py): census-promotion
 # cleared, unless a test says otherwise.
-printf '# main, for the tests\nsections\nmanager-builds\n' > "$work/main-cleared"
+printf '# main, for the tests\nhiv-sections\nhiv-builds\n' > "$work/main-cleared"
 printf '# main, for the tests\nsections\ncensus-promotion\n' > "$work/main-held"
 export STUB_MAIN_HOLD="$work/main-cleared"
 promote() {  # [tag] [reviewed] [reason]   (PROMOTE_REF: the run's ref, main by default)

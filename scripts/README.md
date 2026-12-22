@@ -73,7 +73,7 @@ spec is committed and the release notes include a summary of what changed. Only 
 run from `main` publish a release or change the spec; a build from another branch is a
 check.
 
-While `.github/publication-hold` holds `manager-builds`, the build still merges,
+While `.github/publication-hold` holds `syphilis-builds`, the build still merges,
 validates and (from `main`) updates the spec, but publishes no release, artifact or
 package cache. Its log and run summary show counts and results only; the validation
 report stays on the runner. A failed build's summary names the log and the kind of error.
