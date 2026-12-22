@@ -4,9 +4,10 @@ Builds, checks and releases for the JHEEM data managers: census, HIV surveillanc
 syphilis. The code was imported from `tfojo1/jheem_analyses` on December 9, 2026
 ([import](import/README.md)).
 
-**The census is built and promoted here since December 22, 2026,** and analyses load it from
-here. HIV and syphilis are still built and promoted in
-[`tfojo1/jheem_analyses`](https://github.com/tfojo1/jheem_analyses/releases) until each moves.
+**The census and the HIV surveillance manager are built and promoted here since December 22,
+2026,** and analyses load them from here. Syphilis is still built and promoted in
+[`tfojo1/jheem_analyses`](https://github.com/tfojo1/jheem_analyses/releases) until it moves; until
+then the HIV build reads the raw data and the syphilis manager from there.
 [`.github/publication-hold`](.github/publication-hold) lists what may not be published from
 here yet.
 
@@ -33,6 +34,9 @@ Keep this checkout next to `jheem_analyses` and `jheem2`
    back, promote an earlier tag.
 
 More detail, including what each answer means: [`scripts/README.md`](scripts/README.md#census-manager).
+A new HIV surveillance manager works the same way, with `scripts/upload_hiv_sections.R` and the
+HIV Build and Promote workflows, and no SHIELD check:
+[`scripts/README.md`](scripts/README.md#hiv-surveillance-manager).
 
 ## Workflows
 

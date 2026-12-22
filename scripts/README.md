@@ -3,12 +3,13 @@
 Scripts and workflows for building, validating, and publishing data managers.
 
 > **In this repository (CIPHER-Epi/jheem-data).** This code was imported from
-> `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md). **The census is built
-> and promoted here since 2026-12-22.** HIV and syphilis are still built and promoted in
-> `tfojo1/jheem_analyses` until each moves; publishing them from here is **on hold**
-> (`.github/publication-hold`): their upload scripts stop before they create, move or delete a
-> release (`--dry-run` still works), their builds publish no release or artifact, and their
-> promotion stops.
+> `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md). **The census and the
+> HIV surveillance manager are built and promoted here since 2026-12-22.** Syphilis is still built
+> and promoted in `tfojo1/jheem_analyses` until it moves; publishing it from here is **on hold**
+> (`.github/publication-hold`): its upload script stops before it creates, moves or deletes a
+> release (`--dry-run` still works), its build publishes no release or artifact, and its promotion
+> stops. Until then the HIV build reads the raw data and the syphilis manager from
+> `tfojo1/jheem_analyses` (`SHARED_INPUTS_REPO` in `data_processing/hiv.surveillance.manager/ci/config.sh`).
 
 ## How It Works
 

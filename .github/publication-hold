@@ -23,7 +23,6 @@
 # census-promotion   full-census-manager-latest and census-manager-latest (Promote Census
 #                    Manager)
 
-hiv-sections
 syphilis-sections
 raw-data
 manager-deps

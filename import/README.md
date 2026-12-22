@@ -12,9 +12,11 @@ source. [`check_source.py`](check_source.py) checks this against the source comm
 the **Test: imported code, publication holds and build steps** workflow runs it on pull
 requests.
 
-The census is built and promoted here since 2026-12-22, and its scripts are edited here. HIV and
-syphilis are still built, released and promoted in `tfojo1/jheem_analyses` until each moves, and
-their code is edited there.
+The census and the HIV surveillance manager are built and promoted here since 2026-12-22, and
+their scripts are edited here. Syphilis is still built, released and promoted in
+`tfojo1/jheem_analyses` until it moves, and its code is edited there. A script both use (such
+as `data_processing/aggregate_county_to_msa_new.R`) has a copy in each repository until then:
+an edit to one must be carried to the other, with the routine below.
 
 ## Carrying edits from tfojo1/jheem_analyses
 
