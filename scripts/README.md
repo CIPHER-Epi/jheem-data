@@ -331,7 +331,8 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
      you've confirmed the removals are intended.
    - If the check can't give an answer (for example, the private repository's minutes are used
      up), write why in `no_check_reason`. The reason is kept in the release notes. It isn't
-     accepted after a **fail**.
+     accepted after a **fail**, and a later check that gives no answer doesn't undo a fail (or a
+     pass): only a new pass or fail replaces one.
    - To go back to an earlier census, promote its tag.
 
 **Promoting publishes the census.** Every census load that names no release gets the promoted full

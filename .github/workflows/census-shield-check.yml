@@ -43,6 +43,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     environment: shield-check
+    # One decision about census releases at a time: this check's record and Promote share the
+    # group, so a check can't land between Promote reading the record and moving the aliases.
+    concurrency:
+      group: census-release-decision
+      cancel-in-progress: false
     permissions:
       contents: write
     env:

@@ -6,7 +6,10 @@
 #   full-census-manager-v<version>   full.census.manager.rdata, the build's notes and records
 #   census-manager-v<version>        census.manager.rdata (the smaller file made from it),
 #                                    census.manager.lineage.json, release.json, SHA256SUMS.txt
-# and, once the check has run (census-shield-check.yml), shield_check.json on the second.
+# and, once the check has run (census-shield-check.yml), on the second: shield_check.json,
+# the last conclusive answer (pass or fail) for these two files, which is what Promote reads;
+# and shield_check_retry.json, the last check that gave no answer. A check with no answer
+# never replaces a conclusive one: only a new pass or fail does.
 #
 # Usage (GH_TOKEN and REPO set):
 #   census_pair.sh publish-smaller <version> <outputs dir> <run url>
@@ -101,22 +104,46 @@ verify() {  # <tag> <dir>
 }
 
 record() {  # <pair.json> <answer.json> <run url>
-  local tag dir result detail line
+  local tag dir result detail line prev="" prev_line="" today
   result=$(jq -r .result "$2"); detail=$(jq -r '.detail // ""' "$2"); tag=$(jq -r .smaller.tag "$1")
   [[ "$result" =~ ^(pass|fail|inconclusive)$ ]] || stop "unexpected result '$result'"
-  dir=$(mktemp -d)
+  dir=$(mktemp -d); today=$(date -u +%Y-%m-%d)
   jq -n --slurpfile pair "$1" --slurpfile answer "$2" --arg run "$3" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {schema_version: 1, result: $answer[0].result, detail: ($answer[0].detail // ""),
      full: $pair[0].full, smaller: $pair[0].smaller,
-     private_run: ($answer[0].private_run // ""), run_url: $run, checked_at: $at}' > "$dir/shield_check.json"
-  # The record is what Promote reads; the line in the notes is for people.
-  gh release upload "$tag" "$dir/shield_check.json" --repo "$REPO" --clobber
-  line="**SHIELD check:** $result${detail:+ ($detail)}, $(date -u +%Y-%m-%d), [run]($3)"
+     private_run: ($answer[0].private_run // ""), run_url: $run, checked_at: $at}' > "$dir/answer.json"
+  # The conclusive answer already recorded for exactly these two files, if any.
+  if gh api "repos/$REPO/releases/tags/$tag" --jq '.assets[].name' | grep -qx shield_check.json; then
+    mkdir -p "$dir/prev"
+    gh release download "$tag" --repo "$REPO" --pattern shield_check.json --dir "$dir/prev" --clobber
+    prev=$(jq -r --slurpfile pair "$1" '
+      if (.full == $pair[0].full and .smaller == $pair[0].smaller and (.result == "pass" or .result == "fail"))
+      then .result else "" end' "$dir/prev/shield_check.json" 2> /dev/null) || prev=""
+    [[ -n "$prev" ]] && prev_line="**SHIELD check:** $prev, $(jq -r '.checked_at[0:10]' "$dir/prev/shield_check.json"), [run]($(jq -r .run_url "$dir/prev/shield_check.json"))"
+  fi
+  # The records are what Promote reads; the line in the notes is for people.
+  if [[ "$result" == inconclusive ]]; then
+    cp "$dir/answer.json" "$dir/shield_check_retry.json"
+    gh release upload "$tag" "$dir/shield_check_retry.json" --repo "$REPO" --clobber
+    if [[ -n "$prev" ]]; then
+      line="$prev_line; a check on $today gave no answer${detail:+ ($detail)}, so the $prev stands"
+    else
+      line="**SHIELD check:** no answer${detail:+ ($detail)}, $today, [run]($3)"
+    fi
+  else
+    cp "$dir/answer.json" "$dir/shield_check.json"
+    gh release upload "$tag" "$dir/shield_check.json" --repo "$REPO" --clobber
+    line="**SHIELD check:** $result${detail:+ ($detail)}, $today, [run]($3)"
+  fi
   gh release view "$tag" --repo "$REPO" --json body --jq .body | tr -d '\r' \
     | LINE="$line" awk '/^\*\*SHIELD check:\*\*/ && !done {print ENVIRON["LINE"]; done = 1; next} {print}' > "$dir/notes.md"
   gh release edit "$tag" --repo "$REPO" --notes-file "$dir/notes.md"
   rm -rf "$dir"
-  echo "Recorded on $tag: $result"
+  if [[ "$result" == inconclusive && -n "$prev" ]]; then
+    echo "Recorded on $tag: no answer this time; the earlier $prev stands"
+  else
+    echo "Recorded on $tag: $result"
+  fi
 }
 
 command=${1:-}; shift || true
