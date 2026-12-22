@@ -32,6 +32,21 @@ data-raw-v2026.11.05	data-raw-movement.tar.gz	tfojo1/jheem_analyses	be9ba2c8d985
 syphilis-manager-v2026.10.30	syphilis.manager.rdata	tfojo1/jheem_analyses	3fad396bd63569f06b9fe4340d8422cf56adf33fdc9d439d6d5c3b200c4ddadc
 hiv-surveillance-manager-v2026.12.02	surveillance.manager.rdata	tfojo1/jheem_analyses	7700897d341e6202057f7dfeffc8d0cb7999f0d16114908736691ac4e6f4f70d
 #
+# The December 17 HIV surveillance build (hiv-surveillance-manager-v2026.12.17), promoted in
+# tfojo1/jheem_analyses: its sections, the manager itself (the baseline for the first HIV build
+# here, which must reproduce its data), the movement archive and the syphilis manager its
+# consumer check used. Each digest is the one that build recorded (input_identity.txt) and
+# tfojo1/jheem_analyses published on 2026-12-22.
+hiv-sections-v2026.12.17	surveillance.manager_section1.rdata	tfojo1/jheem_analyses	6f418a1d49614ca84254f92013ce56f7f1d97e4bdbc08dd224319a729bc02f23
+hiv-sections-v2026.12.17	surveillance.manager_section2.rdata	tfojo1/jheem_analyses	857d886e592e1790842e9a577c97b7a5e46c8c8e22a679f1931e5f5ef35b62b3
+hiv-sections-v2026.12.17	surveillance.manager_section3.rdata	tfojo1/jheem_analyses	d0c88198014629bae6062d751f1fbf1ffd4a6e41c214f5b3a526eeb6faf1582f
+hiv-sections-v2026.12.17	surveillance.manager_section4.rdata	tfojo1/jheem_analyses	d99829eaeb25fe075101ab52a1c7942b64a494a2aec007b83340339c1af7689e
+hiv-sections-v2026.12.17	surveillance.manager_section5.rdata	tfojo1/jheem_analyses	aa2144ce102f53fa3b53a8a760cc478fc7a72f0f6a451585af7f2efd5d600383
+hiv-sections-v2026.12.17	SHA256SUMS.txt	tfojo1/jheem_analyses	a6fbb207f4bb8132d5c42a76cd67579adbaa4d183568668d1309fc3068bdf09d
+hiv-surveillance-manager-v2026.12.17	surveillance.manager.rdata	tfojo1/jheem_analyses	bfd4b4c4f8f8079930dee97c15dbd59dbd539b1070563de14601333c935a8bd7
+data-raw-v2026.12.09	data-raw-movement.tar.gz	tfojo1/jheem_analyses	be9ba2c8d9852475c814c55ff101579f94ce8e32dc386314889db85817f2b8fa
+syphilis-manager-v2026.12.17	syphilis.manager.rdata	tfojo1/jheem_analyses	77538484883ab684b8b3385584280efa069fb727a858038f91be9f79290d6eb9
+#
 # The December 4 syphilis build (syphilis-manager-v2026.12.04; its release notes give the
 # exact sections, raw data and dependencies): its sections and their manifest, every Nov 5
 # raw-data archive (the build reads them all; data-raw-movement.tar.gz is listed above, for
