@@ -179,8 +179,13 @@ check.hold.steps <- function(steps) {
 hold.steps <- list()
 for (file in list.files(".github/workflows", pattern = "\\.ya?ml$", full.names = TRUE)) {
   for (job in yaml::read_yaml(file)$jobs) for (step in job$steps) {
-    if (grepl("publication_cleared.sh", step$run %||% "", fixed = TRUE))
+    if (grepl("publication_cleared.sh", step$run %||% "", fixed = TRUE)) {
+      # A workflow may check again in another job (manager-build.yml's release job): the
+      # same step, so running one of them below tests both.
+      if (!is.null(hold.steps[[basename(file)]]) && !identical(hold.steps[[basename(file)]], step$run))
+        stop(basename(file), ": its hold steps differ")
       hold.steps[[basename(file)]] <- step$run
+    }
   }
 }
 

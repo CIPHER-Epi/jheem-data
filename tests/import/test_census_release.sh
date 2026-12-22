@@ -30,7 +30,7 @@ releases="$GH_STORE/CIPHER-Epi__jheem-data"; mkdir -p "$releases"; : > "$GH_LOG"
 FULL=full.census.manager.rdata SMALLER=census.manager.rdata
 
 # --- 1. The build's release step ------------------------------------------------------------
-Rscript -e 'steps <- yaml::read_yaml(".github/workflows/manager-build.yml")$jobs$build$steps
+Rscript -e 'steps <- yaml::read_yaml(".github/workflows/manager-build.yml")$jobs$release$steps
   s <- Filter(function(x) identical(x$name, "Create versioned release"), steps)[[1]]
   writeLines(s$run, commandArgs(TRUE)[1])' "$work/release-step.sh"
 build() {  # <run id> <content> [needs review]   a made-up build's outputs, then the real step
@@ -60,6 +60,24 @@ check "its notes say the SHIELD check is pending and name the full release" \
   test "$(grep -cF -e '**SHIELD check:** pending' -e "[\`$FA\`]" "$releases/$A/body.md")" -eq 2
 check "the step hands the smaller release's tag to the check" has "$work/build-101/output" "paired_tag=$A"
 mkdir -p "$releases/census-manager-v2027.01.05.2/assets"; : > "$releases/census-manager-v2027.01.05.2/body.md"
+# The release job's own steps before it writes (review 12-22, #11: it holds the write token,
+# the build job doesn't): its settings from config.sh, and the digests of the files handed over.
+Rscript -e 'w <- yaml::read_yaml(".github/workflows/manager-build.yml"); steps <- w$jobs$release$steps
+  for (n in c("Read the manager\x27s release settings", "Check they are the files the build made"))
+    writeLines(Filter(function(x) identical(x$name, n), steps)[[1]]$run, file.path(commandArgs(TRUE)[1], paste0(substr(n, 1, 4), ".sh")))
+  up <- Filter(function(x) identical(x$name, "Upload candidate and evidence for review"), w$jobs$build$steps)[[1]]
+  down <- Filter(function(x) identical(x$name, "Download the build\x27s files"), steps)[[1]]
+  stopifnot(identical(up$with$name, down$with$name), identical(up$with$path, "_ci_outputs/"), identical(down$with$path, "_ci_outputs"))' "$work" \
+  && echo "ok   the release job downloads the artifact the build uploads" || { echo "FAIL the release job downloads the artifact the build uploads"; failures=$((failures + 1)); }
+settings() { : > "$work/release-env"; env MANAGER_DIR=$1 BUILD_DATE=$2 GITHUB_ENV="$work/release-env" bash -e "$work/Read.sh" > /dev/null 2>&1; }
+check "the release job reads the census's settings, with its second file" bash -c "$(declare -f settings); work='$work'; settings census.manager 2027.01.05 && grep -qx RELEASE_STEM=full-census-manager '$work/release-env' && grep -qx PAIRED_STEM=census-manager '$work/release-env'"
+check "  and HIV's, without one" bash -c "$(declare -f settings); work='$work'; settings hiv.surveillance.manager 2027.01.05 && ! grep -q PAIRED '$work/release-env'"
+check "  and stops without the build's date" bash -c "$(declare -f settings); work='$work'; ! settings census.manager ''"
+handed() { (cd "$work/build-101" && env MANAGER_FILE=$FULL PAIRED_FILE=$SMALLER CANDIDATE_SHA256=$1 PAIRED_SHA256=$2 bash -e "$work/Chec.sh") > /dev/null 2>&1; }
+F101=$(sha "$work/build-101/_ci_outputs/$FULL") S101=$(sha "$work/build-101/_ci_outputs/$SMALLER")
+check "the release job takes the files the build recorded" handed "$F101" "$S101"
+check "  and stops if the full file isn't the one recorded" bash -c "$(declare -f handed); work='$work' FULL=$FULL SMALLER=$SMALLER; ! handed $S101 $S101"
+check "  or the second file isn't" bash -c "$(declare -f handed); work='$work' FULL=$FULL SMALLER=$SMALLER; ! handed $F101 $F101"
 check "a second build that day publishes" build 102 two
 check "it takes the first version free for both files" test -d "$releases/$A.3" -a -d "$releases/$FA.3"
 rm -r "$releases/census-manager-v2027.01.05.2"

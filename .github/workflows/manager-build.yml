@@ -111,7 +111,7 @@ on:
         value: ${{ jobs.build.outputs.needs_review }}
       paired_tag:
         description: 'The second release this build published (the census: census-manager-v*); empty if none'
-        value: ${{ jobs.build.outputs.paired_tag }}
+        value: ${{ jobs.release.outputs.paired_tag }}
 
 jobs:
   build:
@@ -121,11 +121,17 @@ jobs:
     # commit of its own, so a build's differences can be traced to it.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # Read only: installing packages and running the merge never hold a token that can
+    # write releases (review 12-22, #11). The release job below writes, from this job's files.
+    permissions:
+      contents: read
     outputs:
       candidate_sha256: ${{ steps.record.outputs.sha256 }}
       candidate_artifact: ${{ steps.record.outputs.artifact }}
       needs_review: ${{ steps.record.outputs.needs_review }}
-      paired_tag: ${{ steps.release.outputs.paired_tag }}
+      publish: ${{ steps.handover.outputs.publish }}
+      build_date: ${{ steps.handover.outputs.build_date }}
+      paired_sha256: ${{ steps.handover.outputs.paired_sha256 }}
     env:
       CRAN_SNAPSHOT_DATE: '2026-10-27'
       GH_TOKEN: ${{ github.token }}
@@ -148,6 +154,7 @@ jobs:
         with:
           repository: ${{ inputs.source_repository || github.repository }}
           ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
 
       - name: Read the manager's build settings and check inputs
         run: |
@@ -255,18 +262,21 @@ jobs:
           repository: CIPHER-Epi/jheem2
           ref: ${{ inputs.jheem2_ref }}
           path: _jheem2
+          persist-credentials: false
 
       - name: Checkout locations
         uses: actions/checkout@v4
         with:
           repository: tfojo1/locations
           path: _locations
+          persist-credentials: false
 
       - name: Checkout distributions
         uses: actions/checkout@v4
         with:
           repository: tfojo1/distributions
           path: _distributions
+          persist-credentials: false
 
       - name: Provide the sibling jheem2 path some merges use
         run: ln -s "$GITHUB_WORKSPACE/_jheem2" "$GITHUB_WORKSPACE/../jheem2"
@@ -660,12 +670,91 @@ jobs:
           retention-days: 30
           compression-level: 0
 
-      - name: Create versioned release
-        id: release
+      - name: Hand the release to the release job
+        id: handover
         # Runs from other branches are checks only and never publish; nor does any run
         # while 'manager-builds' is held (.github/publication-hold), nor a rebuild of an
         # existing release (reference_release_tag), which is a check, not a new release.
+        # The files go over in the evidence artifact uploaded above (the same conditions).
         if: success() && inputs.publish && github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.plan.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          { echo "publish=true"; echo "build_date=$BUILD_DATE"
+            [[ -n "${PAIRED_FILE:-}" ]] && echo "paired_sha256=$(sha256sum "_ci_outputs/$PAIRED_FILE" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Publish the release
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      paired_tag: ${{ steps.release.outputs.paired_tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      MANAGER_DIR: ${{ inputs.manager_dir }}
+      BASELINE_TAG: ${{ inputs.baseline_release_tag }}
+      BUILD_DATE: ${{ needs.build.outputs.build_date }}
+      CANDIDATE_SHA256: ${{ needs.build.outputs.candidate_sha256 }}
+      PAIRED_SHA256: ${{ needs.build.outputs.paired_sha256 }}
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read the manager's release settings
+        run: |
+          set -euo pipefail
+          [[ "$MANAGER_DIR" =~ ^[a-z.]+\.manager$ && -f "data_processing/$MANAGER_DIR/ci/config.sh" ]]
+          source "data_processing/$MANAGER_DIR/ci/config.sh"
+          for name in MANAGER_NAME MANAGER_FILE RELEASE_STEM PROMOTE_WORKFLOW NEEDS_REVIEW_TEXT; do
+            [[ -n "${!name:-}" ]] || { echo "config.sh does not set $name"; exit 1; }
+            echo "$name=${!name}" >> "$GITHUB_ENV"
+          done
+          if [[ -n "${PAIRED_STEM:-}" ]]; then
+            { echo "PAIRED_STEM=$PAIRED_STEM"; echo "PAIRED_FILE=$PAIRED_FILE"; } >> "$GITHUB_ENV"
+          fi
+          [[ "$BUILD_DATE" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || { echo "No build date from the build job"; exit 1; }
+
+      - name: Check the publication hold
+        # Again, just before writing: the build job checked it when it started.
+        id: hold
+        run: |
+          case "$MANAGER_DIR" in census.manager) kind=census-builds ;; *) kind=manager-builds ;; esac
+          if bash scripts/ci/publication_cleared.sh "$kind"; then
+            echo "held=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Publication hold ($kind): no release or artifact is published from this build; see .github/publication-hold"
+          fi
+
+      - name: Download the build's files
+        if: steps.hold.outputs.held == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.RELEASE_STEM }}-build
+          path: _ci_outputs
+
+      - name: Check they are the files the build made
+        if: steps.hold.outputs.held == 'false'
+        run: |
+          set -euo pipefail
+          [[ "$(sha256sum "_ci_outputs/$MANAGER_FILE" | cut -d' ' -f1)" == "$CANDIDATE_SHA256" ]] \
+            || { echo "$MANAGER_FILE is not the file the build recorded"; exit 1; }
+          if [[ -n "${PAIRED_FILE:-}" ]]; then
+            [[ "$(sha256sum "_ci_outputs/$PAIRED_FILE" | cut -d' ' -f1)" == "$PAIRED_SHA256" ]] \
+              || { echo "$PAIRED_FILE is not the file the build made"; exit 1; }
+          fi
+
+      - name: Create versioned release
+        id: release
+        # Only what the build job handed over (its conditions above), checked again here.
+        if: steps.hold.outputs.held == 'false'
         run: |
           set -euo pipefail
           # Append sequence number if the tag already exists (multiple builds in a day). A

@@ -32,6 +32,35 @@ logical_lines <- function(run) {
   trimws(strsplit(text, "\n", fixed = TRUE)[[1]])
 }
 
+# Review 12-22, #11: the build job (installs, merge, comparisons) holds a read-only token and
+# keeps no checkout credentials; only the release job can write, and it publishes only what
+# the build handed over, after checking the hold again and the files' digests.
+check_tokens <- function(w) {
+  failures <- character()
+  fail <- function(...) failures <<- c(failures, paste0(...))
+  build <- w$jobs$build; release <- w$jobs$release
+  if (!identical(build$permissions, list(contents = "read")))
+    fail("build job: its token can do more than read contents")
+  for (s in build$steps) if (grepl("^actions/checkout@", s$uses %||% "") && !isFALSE(s$with[["persist-credentials"]]))
+    fail("build job: '", s$name, "' keeps its credentials in the checkout")
+  if (is.null(release) || !identical(release$needs, "build") ||
+      !identical(release[["if"]], "needs.build.outputs.publish == 'true'") ||
+      !identical(release$permissions, list(contents = "write")))
+    fail("release job: missing, or not limited to what the build hands over")
+  rs <- release$steps %||% list()
+  names <- vapply(rs, function(s) s$name %||% "", "")
+  for (s in rs) if (grepl("^actions/checkout@", s$uses %||% "") && !isFALSE(s$with[["persist-credentials"]]))
+    fail("release job: '", s$name, "' keeps its credentials in the checkout")
+  at <- function(n) match(n, names)
+  if (anyNA(at(c("Check the publication hold", "Check they are the files the build made", "Create versioned release"))) ||
+      !(at("Check the publication hold") < at("Check they are the files the build made") &&
+        at("Check they are the files the build made") < at("Create versioned release")))
+    fail("release job: the hold and the files' digests are not checked before the release is written")
+  if (any(grepl("install|Rscript", vapply(rs, function(s) s$run %||% "", ""))))
+    fail("release job: runs R or installs packages while it can write")
+  failures
+}
+
 check_build <- function(file) {
   failures <- character()
   fail <- function(...) failures <<- c(failures, paste0(...))
@@ -66,9 +95,10 @@ check_build <- function(file) {
       fail(names[[i]], ": the package cache is saved while manager-builds may be held")
   }
   for (k in names(seen)[!seen]) fail("no step runs ", DATA_COMMANDS[[k]])
-  release <- Filter(function(s) identical(s$name, "Create versioned release"), steps)
+  release <- Filter(function(s) identical(s$name, HANDOVER), steps)
   if (length(release) != 1L || !grepl("inputs.reference_release_tag == ''", release[[1]][["if"]], fixed = TRUE))
-    fail("Create versioned release: a rebuild of an existing release could publish")
+    fail(HANDOVER, ": a rebuild of an existing release could publish")
+  failures <- c(failures, check_tokens(yaml::read_yaml(file)))
   step <- function(name) Filter(function(s) identical(s$name, name), steps)
   summary <- step("Summarize candidate for review")
   if (length(summary) != 1L || !identical(summary[[1]]$env$DETAIL, "${{ steps.plan.outputs.detail }}") ||
@@ -100,7 +130,9 @@ evaluate <- function(condition, context) {
     stop("Cannot evaluate: ", term)
   }, logical(1)))
 }
-PUBLISHING <- c("Save R packages", "Upload candidate and evidence for review", "Create versioned release",
+# The release itself is written by the release job, only when this step hands it over.
+HANDOVER <- "Hand the release to the release job"
+PUBLISHING <- c("Save R packages", "Upload candidate and evidence for review", HANDOVER,
                 "Keep the candidate for the private check")
 scenario <- function(held, reference, retain, ref = "refs/heads/main", publish = "true") {
   out <- tempfile()
@@ -118,7 +150,7 @@ check_scenarios <- function(steps) {
   ref <- "hiv-surveillance-manager-v2026.12.02"
   cases <- list(
     list("cleared, routine build on main (the operator's build)", scenario("false", "", ""),
-         c("Save R packages", "Upload candidate and evidence for review", "Create versioned release")),
+         c("Save R packages", "Upload candidate and evidence for review", HANDOVER)),
     list("cleared, routine build on another branch", scenario("false", "", "", ref = "refs/heads/feature"),
          c("Save R packages", "Upload candidate and evidence for review")),
     list("cleared, public reference rebuild (no private caller)", scenario("false", ref, ""), character()),
