@@ -2,14 +2,13 @@
 
 Scripts and workflows for building, validating, and publishing data managers.
 
-> **In this repository (CIPHER-Epi/jheem-data), before the agreed switch.** This code
-> was imported from `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md).
-> Publishing from here is **on hold** until it is cleared (`.github/publication-hold`):
-> the upload scripts stop before they create, move or delete a release (`--dry-run`
-> still works), builds publish no release or artifact, and promotion stops. The builds
-> also read input releases (raw data, dependencies, promoted managers) that this
-> repository does not have yet. Until the switch, releases are built and promoted in
-> `tfojo1/jheem_analyses`.
+> **In this repository (CIPHER-Epi/jheem-data).** This code was imported from
+> `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md). **The census is built
+> and promoted here since 2026-12-22.** HIV and syphilis are still built and promoted in
+> `tfojo1/jheem_analyses` until each moves; publishing them from here is **on hold**
+> (`.github/publication-hold`): their upload scripts stop before they create, move or delete a
+> release (`--dry-run` still works), their builds publish no release or artifact, and their
+> promotion stops.
 
 ## How It Works
 
@@ -335,12 +334,15 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
      accepted after a **fail**.
    - To go back to an earlier census, promote its tag.
 
-**Promoting publishes the census.** Until the agreed switch, analysts' loads and SHIELD still take
-the census from `tfojo1/jheem_analyses`, so promoting here changes nothing for them. After it, which
-file an ordinary load gets is set in the analysis repository's `commoncode/data_manager_sources.json`.
-The HIV build and the syphilis and HIV section scripts read the full census named in
-`data_processing/census.manager/FULL_CENSUS_RELEASE`. **Right after the first promotion here, change
-its one line to `full-census-manager-latest`.** From then on every promotion reaches them by itself.
+**Promoting publishes the census.** Every census load that names no release gets the promoted full
+census, `full-census-manager-latest`, verified against its SHA-256: ordinary sessions through
+`load.data.manager.from.cache("census.manager.rdata")`, and SHIELD and the HIV models when their
+`data_managers.csv` follows latest. Which file that is, is set in the analysis repository's
+`commoncode/data_manager_sources.json`. The HIV build (here and in `tfojo1/jheem_analyses`) and the
+syphilis and HIV section scripts read it too (`data_processing/census.manager/FULL_CENSUS_RELEASE`).
+Checkouts of the analysis repository that haven't pulled since 2026-12-22, including `shield-v2`
+until `master` is merged into it, still load the census from `tfojo1/jheem_analyses`, which no longer
+changes.
 
 More detail on the census build: `data_processing/census.manager/README.md`.
 

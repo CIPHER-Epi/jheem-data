@@ -46,11 +46,8 @@ census release (blank by default), and the `jheem2` ref (`dev`). `locations` com
 from its default branch.
 
 The census: leave the input blank and the build reads the release declared in
-`data_processing/census.manager/FULL_CENSUS_RELEASE`. Until a census has been promoted in this
-repository, that is `census-manager-v2026.11.05` (read from `tfojo1/jheem_analyses`, as
-`.github/historical-inputs.tsv` lists it). After the first promotion it becomes
-`full-census-manager-latest`, the promoted full census, so each later promotion reaches the next
-HIV build by itself. Or give `full-census-manager-latest`, or a dated
+`data_processing/census.manager/FULL_CENSUS_RELEASE`: `full-census-manager-latest`, the promoted
+full census, so each promotion reaches the next HIV build by itself. Or give `full-census-manager-latest`, or a dated
 `full-census-manager-vYYYY.MM.DD` (its `full.census.manager.rdata`) or
 `census-manager-vYYYY.MM.DD` from before there were two files (its `census.manager.rdata`, then
 the full manager), with an optional same-day suffix such as `.2`. `census-manager-latest`, the

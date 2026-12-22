@@ -22,7 +22,6 @@
 #                    Manager)
 
 sections
-census-sections
 raw-data
 manager-deps
 manager-builds
