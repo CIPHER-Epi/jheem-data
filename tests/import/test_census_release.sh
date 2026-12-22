@@ -69,6 +69,13 @@ Rscript -e 'w <- yaml::read_yaml(".github/workflows/manager-build.yml"); steps <
   down <- Filter(function(x) identical(x$name, "Download the build\x27s files"), steps)[[1]]
   stopifnot(identical(up$with$name, down$with$name), identical(up$with$path, "_ci_outputs/"), identical(down$with$path, "_ci_outputs"))' "$work" \
   && echo "ok   the release job downloads the artifact the build uploads" || { echo "FAIL the release job downloads the artifact the build uploads"; failures=$((failures + 1)); }
+# The build job's hand-over step itself, as the shell runs it (bash -e): with a second file (the
+# census) and without (HIV, whose first build here stopped on this step on 12-22).
+Rscript -e 'steps <- yaml::read_yaml(".github/workflows/manager-build.yml")$jobs$build$steps
+  writeLines(Filter(function(x) identical(x$name, "Hand the release to the release job"), steps)[[1]]$run, commandArgs(TRUE)[1])' "$work/handover.sh"
+handover() { (cd "$work/build-101" && : > "$work/handover-out" && env BUILD_DATE=2027.01.05 PAIRED_FILE="$1" GITHUB_OUTPUT="$work/handover-out" bash -e "$work/handover.sh") > /dev/null 2>&1; }
+check "the hand-over step runs for a manager with a second file" bash -c "$(declare -f handover); work='$work'; handover $SMALLER && grep -qx publish=true '$work/handover-out' && grep -q '^paired_sha256=[0-9a-f]\{64\}$' '$work/handover-out'"
+check "  and for one without (HIV)" bash -c "$(declare -f handover); work='$work'; handover '' && grep -qx publish=true '$work/handover-out' && grep -qx build_date=2027.01.05 '$work/handover-out' && ! grep -q paired '$work/handover-out'"
 settings() { : > "$work/release-env"; env MANAGER_DIR=$1 BUILD_DATE=$2 GITHUB_ENV="$work/release-env" bash -e "$work/Read.sh" > /dev/null 2>&1; }
 check "the release job reads the census's settings, with its second file" bash -c "$(declare -f settings); work='$work'; settings census.manager 2027.01.05 && grep -qx RELEASE_STEM=full-census-manager '$work/release-env' && grep -qx PAIRED_STEM=census-manager '$work/release-env'"
 check "  and HIV's, without one" bash -c "$(declare -f settings); work='$work'; settings hiv.surveillance.manager 2027.01.05 && ! grep -q PAIRED '$work/release-env'"

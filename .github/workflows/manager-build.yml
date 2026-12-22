@@ -686,7 +686,9 @@ jobs:
         run: |
           set -euo pipefail
           { echo "publish=true"; echo "build_date=$BUILD_DATE"
-            [[ -n "${PAIRED_FILE:-}" ]] && echo "paired_sha256=$(sha256sum "_ci_outputs/$PAIRED_FILE" | cut -d' ' -f1)"
+            if [[ -n "${PAIRED_FILE:-}" ]]; then
+              echo "paired_sha256=$(sha256sum "_ci_outputs/$PAIRED_FILE" | cut -d' ' -f1)"
+            fi
           } >> "$GITHUB_OUTPUT"
 
   release:
