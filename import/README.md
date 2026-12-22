@@ -12,8 +12,9 @@ source. [`check_source.py`](check_source.py) checks this against the source comm
 the **Test: imported code, publication holds and build steps** workflow runs it on pull
 requests.
 
-Until the agreed switch, managers are still built, released and promoted in
-`tfojo1/jheem_analyses`, and manager code is edited there.
+The census is built and promoted here since 2026-12-22, and its scripts are edited here. HIV and
+syphilis are still built, released and promoted in `tfojo1/jheem_analyses` until each moves, and
+their code is edited there.
 
 ## Carrying edits from tfojo1/jheem_analyses
 
@@ -62,13 +63,12 @@ and syphilis section 3) read the Full Census Manager, never the ordinary census,
 be the smaller one ([`full_census_reads.R`](../data_processing/census.manager/full_census_reads.R)).
 With no settings they read the release declared in
 [`data_processing/census.manager/FULL_CENSUS_RELEASE`](../data_processing/census.manager/FULL_CENSUS_RELEASE)
-(now `census-manager-v2026.11.05`; `full-census-manager-latest` after the first census promotion
-here), with the analysis checkout's loader,
+(`full-census-manager-latest`, the promoted full census), with the analysis checkout's loader,
 `../jheem_analyses/commoncode/cache_manager.R` (used only if
 `load.data.manager.from.cache()` is not already defined in the session). The loader reads
 `../jheem_analyses/commoncode/data_manager_sources.json`, which must configure that
 release's asset (`census.manager.rdata`, or `full.census.manager.rdata` for a
-`full-census-manager-*` release, which the analysis repository doesn't configure yet), and
+`full-census-manager-*` release; pull the analysis checkout if it doesn't), and
 records the dated release it verified; the step checks it is the one requested, and names it. The loader keeps downloaded managers in
 `../jheem_analyses/cached`, or else in `<parent>/../cached`: the same places as when the
 scripts ran from `jheem_analyses`. `FULL_CENSUS_RELEASE` names another full census release, and
