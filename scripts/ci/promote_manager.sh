@@ -5,16 +5,18 @@
 # Usage: promote_manager.sh hiv|syphilis
 # Environment:
 #   REPO, GH_TOKEN
-#   REQUESTED_TAG      the dated release to promote; blank: the newest build
+#   REQUESTED_TAG      the dated release to promote; blank: the newest build. Needed with
+#                      REVIEWED_REMOVALS, which is about the build someone read
 #   REVIEWED_REMOVALS  true: the build's structural removals have been reviewed (HIV)
 # Refuses, before changing anything, unless:
 #   - it runs from main (GITHUB_REF), and main's publication hold, read again just before the
 #     first write, still clears this manager's promotion. A run from an older commit, or a
-#     rerun, can't promote after main has put the hold back (review 12-22, #10);
+#     rerun, can't promote after main has put the hold back;
 #   - the release exists and holds the manager, and every file matches the SHA-256 GitHub
 #     publishes for it and the release's own SHA256SUMS.txt (every HIV release has one);
 #   - an HIV build says whether it needs review, and if it does, it has been reviewed.
-# The alias is deleted and made again, so an interrupted run can leave none: run it again.
+# The alias is deleted and made again. If making it fails, that is tried three more times; if it
+# still fails there is no default until this has been run again.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 stop() { echo "ERROR: $*"; echo "Nothing was changed."; exit 1; }
@@ -33,6 +35,8 @@ kind="$1-promotion" latest="$stem-latest"
 
 tag="${REQUESTED_TAG:-}"; tag="${tag//[[:space:]]/}"
 if [[ -z "$tag" ]]; then
+  [[ "${REVIEWED_REMOVALS:-}" != true ]] \
+    || stop "ticking the review box needs the tag of the build you reviewed: blank means the newest build, which may be another one."
   # The newest by the date in its tag (not when it was published).
   tag=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' \
     | grep -E "^$stem-v[0-9][0-9.]*\$" | sort -V | tail -n 1 || true)
@@ -64,7 +68,7 @@ if [[ "$1" == hiv && "$tag" == "$stem"-v* ]]; then
   case "$needs_review" in
     false) ;;
     true) [[ "${REVIEWED_REMOVALS:-}" == true ]] \
-            || stop "$tag removes structure the promoted manager has. Review its release notes, then run this again with the review box ticked." ;;
+            || stop "$tag removes structure the promoted manager has. Review its release notes, then run this again with that tag and the review box ticked." ;;
     *) stop "$tag doesn't say whether it needs review (build_status.json)" ;;
   esac
 fi
@@ -92,9 +96,18 @@ PUBLICATION_HOLD_FILE="$work/main-hold" bash "$here/publication_cleared.sh" "$ki
   echo
   jq -r '.body // ""' "$work/release.json"
 } > "$work/notes.md"
-trap 'echo "ERROR: the promotion stopped part way. Run it again with tag $tag to finish it."' ERR
-gh release delete "$latest" --repo "$REPO" --cleanup-tag --yes 2> /dev/null || true
-# Not the repository's "Latest" release: that badge would point at one manager.
-gh release create "$latest" --repo "$REPO" --title "$name (Latest)" --notes-file "$work/notes.md" --latest=false "$work/assets"/*
+made=no
+for wait in 10 30 60 ""; do
+  gh release delete "$latest" --repo "$REPO" --cleanup-tag --yes 2> /dev/null || true
+  # Not the repository's "Latest" release: that badge would point at one manager.
+  if gh release create "$latest" --repo "$REPO" --title "$name (Latest)" --notes-file "$work/notes.md" --latest=false "$work/assets"/*; then
+    made=yes; break
+  fi
+  [[ -z "$wait" ]] || { echo "Making $latest failed; trying again in $wait seconds"; sleep "${RETRY_WAIT:-$wait}"; }
+done
+if [[ $made == no ]]; then
+  echo "ERROR: $latest could not be made, so there is no default $name now. Run it again with tag $tag to finish it."
+  exit 1
+fi
 echo "Promoted $tag to $latest"
 echo "Promoted \`$tag\` to \`$latest\`." >> "$summary"

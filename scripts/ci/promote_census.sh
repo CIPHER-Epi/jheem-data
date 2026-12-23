@@ -3,7 +3,8 @@
 # Run by the Promote Census Manager workflow after its publication hold step.
 # Environment:
 #   REPO, GH_TOKEN
-#   REQUESTED_TAG     either dated tag of the pair; blank: the newest census-manager-v*
+#   REQUESTED_TAG     either dated tag of the pair; blank: the newest census-manager-v*. Needed
+#                     with either of the next two, which are about the build someone read
 #   REVIEWED_CHANGES  true: the build's structural removals have been reviewed
 #   NO_CHECK_REASON   why to promote without a SHIELD result (only when there is none)
 # Refuses, before changing anything, unless:
@@ -19,7 +20,8 @@
 #     the first write, still clears census-promotion. A run from an older commit, or a rerun,
 #     can't promote after main has put the hold back.
 # The full file goes first, so an interrupted promotion never leaves a new smaller census
-# with an older full one. Running it again finishes the job.
+# with an older full one. If making an alias fails, that is tried three more times; after that,
+# running it again finishes the job.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 stop() { echo "ERROR: $*"; echo "Nothing was changed."; exit 1; }
@@ -29,6 +31,8 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 tag="${REQUESTED_TAG//[[:space:]]/}"
 if [[ -z "$tag" ]]; then
+  [[ "${REVIEWED_CHANGES:-}" != true && -z "${NO_CHECK_REASON//[[:space:]]/}" ]] \
+    || stop "ticking the review box or giving a reason needs the tag of the build you reviewed: blank means the newest build, which may be another one."
   # The newest by the date in its tag (not when it was published).
   tag=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' \
     | grep -E '^census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
@@ -45,7 +49,7 @@ needs_review=$(jq -r '.needs_review' "$work/pair/full/build_status.json")
 case "$needs_review" in
   false) ;;
   true) [[ "${REVIEWED_CHANGES:-}" == true ]] \
-          || stop "$full_tag removes structure the previous census has. Review its release notes, then run this again with the review box ticked." ;;
+          || stop "$full_tag removes structure the previous census has. Review its release notes, then run this again with that tag and the review box ticked." ;;
   *) stop "build_status.json in $full_tag doesn't say whether it needs review" ;;
 esac
 
@@ -69,7 +73,7 @@ case "$result" in
     else
       said="there is no SHIELD check result for $smaller_tag"
     fi
-    [[ -n "$reason" ]] || stop "$said. Run the Census SHIELD Check workflow with this tag. If it can't be run, give a written reason."
+    [[ -n "$reason" ]] || stop "$said. Run the Census SHIELD Check workflow with this tag. If it can't be run, promote with this tag and a written reason."
     got=${result/none/no result}; [[ -f "$work/pair/smaller/shield_check_retry.json" ]] && got="no answer"
     check="not passed ($got). Promoted without it: $reason" ;;
   fail)
@@ -90,7 +94,7 @@ PUBLICATION_HOLD_FILE="$work/main-hold" bash "$here/publication_cleared.sh" cens
 set -E
 trap 'echo "ERROR: the promotion stopped part way. Run it again with tag $smaller_tag to finish it."' ERR
 move_alias() {  # <dated tag> <alias> <directory> <file> <title>
-  local url="https://github.com/$REPO/releases/download/$2/$4" notes
+  local url="https://github.com/$REPO/releases/download/$2/$4" notes wait made=no
   notes=$(gh release view "$1" --repo "$REPO" --json body --jq .body)
   # Builds and loaders read the "Promoted from" line as the version.
   {
@@ -110,8 +114,14 @@ move_alias() {  # <dated tag> <alias> <directory> <file> <title>
     echo
     echo "$notes"
   } > "$work/notes.md"
-  gh release delete "$2" --repo "$REPO" --cleanup-tag --yes 2> /dev/null || true
-  gh release create "$2" --repo "$REPO" --title "$5 (Latest)" --notes-file "$work/notes.md" --latest=false "$3"/*
+  for wait in 10 30 60 ""; do
+    gh release delete "$2" --repo "$REPO" --cleanup-tag --yes 2> /dev/null || true
+    if gh release create "$2" --repo "$REPO" --title "$5 (Latest)" --notes-file "$work/notes.md" --latest=false "$3"/*; then
+      made=yes; break
+    fi
+    [[ -z "$wait" ]] || { echo "Making $2 failed; trying again in $wait seconds"; sleep "${RETRY_WAIT:-$wait}"; }
+  done
+  [[ $made == yes ]] || { echo "$2 could not be made, so there is none now"; return 1; }
   echo "Promoted $1 to $2"
   echo "Promoted \`$1\` to \`$2\`." >> "$summary"
 }

@@ -25,7 +25,7 @@ CENSUS_FILE=_ci_inputs/census/$CENSUS_ASSET
 SYPHILIS_TAG="${SYPHILIS_CONSUMER_RELEASE:-syphilis-manager-latest}"
 [[ "$SYPHILIS_TAG" =~ ^syphilis-manager-[a-zA-Z0-9._-]+$ ]]
 # Each alias is resolved once, to the dated release it names, and that release is what is
-# downloaded and recorded (review 12-22, #7): a promotion during the build can't give the
+# downloaded and recorded: a promotion during the build can't give the
 # recorded tag and the bytes different dates.
 RAW_EXACT=$(dated_release "$RAW_RELEASE" "Points to")
 [[ "$RAW_EXACT" =~ ^data-raw-v[0-9][0-9.]*$ ]] || { echo "$RAW_RELEASE names no dated raw data release"; exit 1; }

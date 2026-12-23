@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to promote to latest (leave blank for the newest hiv-surveillance-manager-v* build)'
+        description: 'Release tag to promote to latest (leave blank for the newest hiv-surveillance-manager-v* build; needed if you tick the box below)'
         required: false
         default: ''
         type: string

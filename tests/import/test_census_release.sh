@@ -24,7 +24,7 @@ if ! find --version > /dev/null 2>&1; then  # the step uses GNU find's -printf; 
 fi
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH" GH_LOG="$work/writes.log" GH_STORE="$work/store"
-export REPO=CIPHER-Epi/jheem-data GH_TOKEN=repo-token
+export REPO=CIPHER-Epi/jheem-data GH_TOKEN=repo-token RETRY_WAIT=0
 export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=$REPO GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 releases="$GH_STORE/CIPHER-Epi__jheem-data"; mkdir -p "$releases"; : > "$GH_LOG"
 FULL=full.census.manager.rdata SMALLER=census.manager.rdata
@@ -60,7 +60,7 @@ check "its notes say the SHIELD check is pending and name the full release" \
   test "$(grep -cF -e '**SHIELD check:** pending' -e "[\`$FA\`]" "$releases/$A/body.md")" -eq 2
 check "the step hands the smaller release's tag to the check" has "$work/build-101/output" "paired_tag=$A"
 mkdir -p "$releases/census-manager-v2027.01.05.2/assets"; : > "$releases/census-manager-v2027.01.05.2/body.md"
-# The release job's own steps before it writes (review 12-22, #11: it holds the write token,
+# The release job's own steps before it writes (it holds the write token,
 # the build job doesn't): its settings from config.sh, and the digests of the files handed over.
 Rscript -e 'w <- yaml::read_yaml(".github/workflows/manager-build.yml"); steps <- w$jobs$release$steps
   for (n in c("Read the manager\x27s release settings", "Check they are the files the build made"))
@@ -127,7 +127,9 @@ check "connection test: the check's own refusal comes back, with no detail added
 # --- 3 and 4. Recording the answer, and what Promote accepts ---------------------------------
 record() {  # <result> [detail]
   jq -n --arg r "$1" --arg d "${2:-}" '{result: $r, detail: $d, private_run: "https://example.org/private"}' > "$work/answer.json"
-  bash scripts/ci/census_pair.sh record "$work/pair/pair.json" "$work/answer.json" https://example.org/run > "$work/record.txt" 2>&1
+  : > "$GH_LOG"; : > "$work/record-summary.md"
+  GITHUB_STEP_SUMMARY="$work/record-summary.md" \
+    bash scripts/ci/census_pair.sh record "$work/pair/pair.json" "$work/answer.json" https://example.org/run > "$work/record.txt" 2>&1
 }
 edit_record() { jq "$1" "$releases/$A/assets/shield_check.json" > "$work/edited" && cp "$work/edited" "$releases/$A/assets/shield_check.json"; }
 # Main's publication hold as Promote reads it through the API (fixtures/stub_gh.py): census-promotion
@@ -155,7 +157,7 @@ refused "no result" "there is no SHIELD check result"
 record fail
 refused "a fail" "the check failed"
 refused "a fail, with a written reason" "A reason doesn't override that" "$A" false "$WHY"
-# A check with no answer never replaces a conclusive one (review 12-22, finding 1).
+# A check with no answer never replaces a conclusive one.
 record inconclusive "no GitHub App token"
 check "a check with no answer after a fail leaves the fail recorded" recorded fail
 check "  and keeps the answerless check separately" recorded inconclusive shield_check_retry.json
@@ -168,6 +170,26 @@ check "a check with no answer after a pass leaves the pass" recorded pass
 record fail
 check "a later fail replaces the pass" recorded fail
 refused "a pass, then a fail" "the check failed"
+# A fail that can't be saved: tried again; if it never works, the run itself must say that an
+# earlier pass doesn't count, because Promote reads only what is on the release.
+unsaved() { ! record "$1"; }
+export GH_FAIL_UPLOAD=shield_check.json
+record pass
+GH_FAIL_TIMES=3 check "saving a fail fails three times, then works: the fail is recorded" record fail
+check "  over the earlier pass" recorded fail
+check "  and the run doesn't say otherwise" test ! -s "$work/record-summary.md"
+for late in "" yes; do
+  export GH_FAIL_UPLOAD_LATE=$late; GH_FAIL_UPLOAD="" record pass
+  check "a fail that can't be saved (the old pass $([[ -n "$late" ]] && echo "already deleted" || echo "still there")): the run fails, after four tries" \
+    bash -c "$(declare -f record unsaved); work='$work'; unsaved fail && [[ \$(grep -c '^upload' '$GH_LOG') -eq 4 ]]"
+  check "  the run shows an error: this one failed, and the earlier pass must not be used" \
+    grep -qE "^::error::The SHIELD check of $A FAILED.*an earlier pass shown there must not be used" "$work/record.txt"
+  check "  and so does its summary" has "$work/record-summary.md" "Do not promote $A"
+done
+unset GH_FAIL_UPLOAD_LATE
+check "a pass that can't be saved: the run fails and says to check again" unsaved pass
+check "  without calling it a fail" lacks "$work/record.txt" "FAILED"
+unset GH_FAIL_UPLOAD
 reset
 record inconclusive "no answer within 50 minutes"
 check "a check with no answer and nothing before it records no decision" test ! -e "$releases/$A/assets/shield_check.json"
@@ -201,7 +223,7 @@ echo '{"needs_review": true}' > "$releases/$FA/assets/build_status.json"
 (cd "$releases/$FA/assets" && sha256sum $(ls | grep -v SHA256SUMS) > SHA256SUMS.txt)
 refused "structural removals not reviewed, though the check passed" "Review its release notes"
 
-# Only from main, and only while main still clears census-promotion (review 12-22, finding 10)
+# Only from main, and only while main still clears census-promotion
 PROMOTE_REF=refs/heads/clearance-branch refused "a run from another branch" "Promote runs from main only" "$A" true
 STUB_MAIN_HOLD="$work/main-held" refused "cleared on the run's commit, held on main now" "census-promotion is held on main" "$A" true
 STUB_MAIN_HOLD="$work/missing" refused "main's hold can't be read" "can't be read" "$A" true
@@ -228,13 +250,23 @@ check "a reason can't pass for the line loaders read" bash -c "$(declare -f prom
 check "  the dated tag is still the real one" test "$(tag_of census-manager-latest)" = "$A"
 check "  and the reason stays on one line" test "$(grep -c '1999' "$releases/census-manager-latest/body.md")" -eq 1
 
+# A review, or a reason, is about the build someone read: it needs that build's tag
+reset; record pass
+refused "the review box ticked, no tag" "needs the tag of the build you reviewed" "" true
+refused "a written reason, no tag" "needs the tag of the build you reviewed" "" false "$WHY"
+refused "the review box ticked, a tag of spaces" "needs the tag of the build you reviewed" "  " true
+refused "a blank reason and no tag: treated as neither" "no SHIELD check result for $A.3" "" false "   "
+
 # Newest by default; an interrupted promotion; going back
 reset; record pass
 refused "blank tag: the newest build, which has no result" "no SHIELD check result for $A.3" ""
 check "the blank tag's pair was the newest" has "$work/promote.txt" "the newest build is $A.3"
+GH_FAIL_CREATE=census-manager-latest GH_FAIL_TIMES=3 check "making an alias fails three times, then works: promoted" promote "$A"
+check "  the full alias was made once" test "$(grep -c 'create full-census-manager-latest' "$GH_LOG")" -eq 1
 export GH_FAIL_CREATE=census-manager-latest
 check "an interrupted promotion fails" bash -c "$(declare -f promote); A=$A work='$work'; ! promote $A"
-check "  and says to run it again" has "$work/promote.txt" "Run it again with tag $A"
+check "  after four tries" test "$(grep -c 'create census-manager-latest' "$GH_LOG")" -eq 4
+check "  and says to run it again, once" test "$(grep -c "Run it again with tag $A" "$work/promote.txt")" -eq 1
 unset GH_FAIL_CREATE
 check "  running it again finishes the job" promote "$A"
 bash scripts/ci/census_pair.sh verify "$A.3" "$work/pair3" > /dev/null

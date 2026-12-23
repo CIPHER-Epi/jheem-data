@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Census release to promote, e.g. census-manager-v2027.01.05 (its full census goes with it). Blank: the newest build'
+        description: 'Census release to promote, e.g. census-manager-v2027.01.05 (its full census goes with it). Blank: the newest build. Needed if you tick the box or give a reason below'
         required: false
         default: ''
         type: string

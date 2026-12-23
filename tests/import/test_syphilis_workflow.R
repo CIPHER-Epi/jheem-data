@@ -80,7 +80,7 @@ check_text <- function(file) {
   c(problems, check_scenarios(st))
 }
 
-# Review 12-22, #11: the build job (installs, merge, validation, spec generation) holds a read-only
+# The build job (installs, merge, validation, spec generation) holds a read-only
 # token and keeps no checkout credentials; only the release job writes (the spec commit and the
 # release), after checking the hold and the candidate's digest again, and it runs no R.
 check_tokens <- function(ws) {
@@ -100,6 +100,8 @@ check_tokens <- function(ws) {
       !(at("Check the publication hold") < at("Check they are the files the build made") &&
         at("Check they are the files the build made") < min(at("Auto-update spec"), at("Create versioned release"))))
     problems <- c(problems, "release job: the hold and the candidate's digest are not checked before it writes")
+  if (at("Auto-update spec") < at("Create versioned release"))
+    problems <- c(problems, "release job: the spec is pushed before the release exists")
   if (any(grepl("Rscript|install", vapply(r$steps, function(s) s$run %||% "", ""))))
     problems <- c(problems, "release job: runs R or installs packages while it can write")
   problems
@@ -177,6 +179,13 @@ controls <- list(
   "a cache saved for a rebuild" = mutate(" && steps.plan.outputs.package_cache == 'true'", ""),
   "an expression inside run" = mutate("bash scripts/ci/check_reproduction.sh \"$REFERENCE_TAG\"", "bash scripts/ci/check_reproduction.sh \"${{ inputs.reference_release_tag }}\""),
   "a changed default" = mutate("default: 'data-raw-latest'", "default: 'data-raw-v2026.11.05'"))
+controls[["the spec pushed before the release exists"]] <- local({
+  text <- readLines(workflow)
+  a <- grep("- name: Create versioned release", text, fixed = TRUE); b <- grep("- name: Auto-update spec", text, fixed = TRUE)
+  stopifnot(length(a) == 1L, length(b) == 1L, a < b)
+  copy <- tempfile(fileext = ".yml")
+  writeLines(c(text[seq_len(a - 1L)], text[b:length(text)], text[a:(b - 1L)]), copy); copy
+})
 controls[["a rebuild restoring a cached library"]] <- local({
   text <- readLines(workflow); i <- grep("- name: Restore R packages", text, fixed = TRUE)
   j <- grep("if: inputs.reference_release_tag == ''", text, fixed = TRUE); j <- j[j > i][1]
@@ -255,7 +264,7 @@ writeLines(c(
   "    while (( $# )); do case $1 in --pattern) p=$2; shift 2;; --dir) d=$2; shift 2;; *) shift;; esac; done",
   "    mkdir -p \"$d\"; cp \"$GH_HOSTS/$tag/$p\" \"$d/\" ;;",
   "  \"release view\") exit 1 ;;",
-  "  \"release create\") printf '%s\\n' \"$@\" > \"$GH_RELEASE\" ;;",
+  "  \"release create\") [[ -z \"$FAKE_RELEASE_FAILS\" ]] || { echo 'HTTP 502' >&2; exit 1; }; printf '%s\\n' \"$@\" > \"$GH_RELEASE\" ;;",
   "  *) echo \"stub gh: unexpected $*\" >&2; exit 2 ;;",
   "esac"), file.path(bin, "gh"))
 Sys.chmod(file.path(bin, c("Rscript", "gnu-time", "gh")), "755")
@@ -294,7 +303,7 @@ historical <- c(historical, vapply(c("syphilis.manager.rdata", "validation_repor
 RUN_FROM <- which(vapply(steps, function(s) identical(s$name, "Run merge pipeline"), NA))
 SPEC <- "data_processing/syphilis.manager/validation/syphilis_manager_spec.json"
 run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", merge = "ok", validation = "pass",
-                         force = "false", compare = "good") {
+                         force = "false", compare = "good", release_fails = FALSE, push_fails = FALSE) {
   ws <- file.path(box, gsub("[^a-z0-9]+", "-", tolower(name))); dir.create(ws)
   git <- function(...) system2("git", c("-C", shQuote(ws), ...), stdout = FALSE, stderr = FALSE)
   for (d in c("scripts", "census", "validation")) file.symlink(file.path(root, d), file.path(ws, d))
@@ -304,6 +313,8 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
   remote <- file.path(box, paste0(basename(ws), ".git")); system2("git", c("init", "-q", "--bare", "-b", "main", shQuote(remote)))
   git("init", "-q", "-b", "main"); git("add", "-A"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fixture")
   git("remote", "add", "origin", shQuote(remote)); git("push", "-q", "-u", "origin", "main")
+  if (push_fails) { hook <- file.path(remote, "hooks", "pre-receive"); dir.create(dirname(hook), showWarnings = FALSE)
+    writeLines(c("#!/bin/sh", "exit 1"), hook); Sys.chmod(hook, "755") }
   remote_before <- system2("git", c("-C", shQuote(remote), "rev-parse", "main"), stdout = TRUE)
   dir.create(file.path(ws, "_ci_outputs")); dir.create(file.path(ws, "_ci_inputs/deps"), recursive = TRUE)
   writeLines("deps", file.path(ws, "_ci_inputs/deps/surveillance.manager.rdata"))
@@ -330,7 +341,7 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
                  GH_CALLS = file.path(ws, "gh_calls.out"), GH_RELEASE = file.path(ws, "gh_release.out"),
                  GITHUB_STEP_SUMMARY = file.path(ws, "summary.out"), GITHUB_SHA = strrep("0", 40), GITHUB_REF = ref,
                  FAKE_MERGE = merge, FAKE_VALIDATION = validation, FAKE_CANDIDATE = candidate,
-                 COMPARE_REPORT = report_file, COMPARE_STATUS = "0")
+                 COMPARE_REPORT = report_file, COMPARE_STATUS = "0", FAKE_RELEASE_FAILS = if (release_fails) "yes" else "")
   file.create(file.path(ws, c("summary.out", "gh_calls.out")))
   failed <- FALSE; ran <- character(); would_upload <- character(); failed_at <- NA_character_
   run_step <- function(s, i, extra_env = character()) {
@@ -427,8 +438,20 @@ r <- run_scenario("cleared routine main additions", held = "false", validation =
 common("cleared, routine, main, additions", r, full_summary = TRUE)
 expect("cleared, routine, main, additions: the release job commits the regenerated spec (touching only the spec) and releases",
        is.na(r$failed_at) && identical(r$pushed, SPEC) && leaks(r$commit_message) == 0 && r$release &&
-         "Generate the updated spec" %in% r$ran && "Auto-update spec" %in% r$ran,
+         "Generate the updated spec" %in% r$ran && "Auto-update spec" %in% r$ran &&
+         any(grepl("^Release: syphilis-manager-v[0-9]{4}[.][0-9]{2}[.][0-9]{2}$", r$commit_message)),
        paste(r$failed_at, paste(r$pushed, collapse = ",")))
+# If the release can't be made, the spec must stay as it was: pushed on its own, it would let the
+# next build pass the same removal without anyone being told.
+r <- run_scenario("cleared routine main force release fails", held = "false", validation = "fail", force = "true", release_fails = TRUE)
+expect("cleared, routine, main, a removal accepted but the release fails: stops there; the spec is not pushed",
+       identical(r$failed_at, "Create versioned release") && !r$release && !length(r$pushed) && !("Auto-update spec" %in% r$ran),
+       paste(r$failed_at, paste(r$pushed, collapse = ",")))
+r <- run_scenario("cleared routine main additions push fails", held = "false", validation = "additions", push_fails = TRUE)
+expect("cleared, routine, main, the spec can't be pushed: fails, naming the release that was published",
+       identical(r$failed_at, "Auto-update spec") && r$release && !length(r$pushed) &&
+         any(grepl("^::error::syphilis-manager-v[0-9.]+ is published, but its spec change was not saved", r$console)),
+       paste(r$failed_at))
 
 r <- run_scenario("cleared routine branch pass", held = "false", ref = "refs/heads/feature")
 common("cleared, routine, another branch", r, full_summary = TRUE)
