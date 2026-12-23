@@ -5,7 +5,10 @@ Releases live on disk under $GH_STORE/<owner>__<repo>/<tag>/ (body.md, flags, as
 Every write is appended to $GH_LOG. Release commands need GH_TOKEN=repo-token; the private
 repository's workflow calls need GH_TOKEN=app-token. $PRIVATE_RUN says how the private run
 behaves: pass, fail, inconclusive, cancelled, two-answers, contradicts, never-ends,
-refused, no-id. $GH_FAIL_CREATE names a tag whose creation fails once the old one is gone.
+refused, no-id. $GH_FAIL_CREATE names a tag whose creation fails once the old one is gone;
+$GH_FAIL_UPLOAD names a file whose upload to a release fails, after the old copy is gone too if
+$GH_FAIL_UPLOAD_LATE is set (--clobber deletes, then uploads). Each fails every time, or only
+the first $GH_FAIL_TIMES times since $GH_LOG was last emptied.
 """
 import hashlib, json, os, shutil, subprocess, sys
 
@@ -19,6 +22,10 @@ def log(*words):
 def die(message, status=1):
     print("stub gh: " + message, file=sys.stderr)
     sys.exit(status)
+
+def fails(entry):  # called once the try is logged
+    tries = sum(line.strip() == entry for line in open(env["GH_LOG"]))
+    return tries <= int(env.get("GH_FAIL_TIMES") or 10**6)
 
 def need(token):
     if env.get("GH_TOKEN") != token:
@@ -126,7 +133,7 @@ elif action == "create":
     log("create", tag)
     if os.path.isdir(d):
         die("tag exists")
-    if env.get("GH_FAIL_CREATE") == tag:
+    if env.get("GH_FAIL_CREATE") == tag and fails("create " + tag):
         die("HTTP 502")
     os.makedirs(os.path.join(d, "assets"))
     shutil.copy(opts["--notes-file"], os.path.join(d, "body.md"))
@@ -137,6 +144,11 @@ elif action == "create":
 elif action == "upload":
     log("upload", tag, *[os.path.basename(f) for f in files])
     for f in files:
+        n = os.path.basename(f)
+        if env.get("GH_FAIL_UPLOAD") == n and fails("upload " + tag + " " + n):
+            if env.get("GH_FAIL_UPLOAD_LATE") and os.path.exists(os.path.join(d, "assets", n)):
+                os.remove(os.path.join(d, "assets", n))
+            die("HTTP 502")
         shutil.copy(f, os.path.join(d, "assets"))
 elif action == "edit":
     log("edit", tag)

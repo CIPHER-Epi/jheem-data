@@ -151,8 +151,8 @@ gh workflow run "Promote Syphilis Manager" \
 ```
 
 This copies the manager to `syphilis-manager-latest`, which provides a
-stable download URL for the team. Leave out `release_tag` (or leave the box blank) to
-promote the newest build; the run's title and summary name the release it promoted.
+stable download URL for the team. If you leave out `release_tag`, it promotes the newest
+build, which may not be the one you read; the run's title and summary name the release.
 
 ## HIV Surveillance Manager
 
@@ -233,8 +233,9 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    sources `source_code.R`, their `SURVEILLANCE.MANAGER` updates automatically,
    the same way the syphilis manager does. For a **Needs review** build, tick the
    review box (or add `-f reviewed_removals=true`) once you've confirmed the
-   removals are intended. Leave out `release_tag` to promote the newest build; the
-   run's title and summary name the release it promoted.
+   removals are intended; that needs the tag of the build you reviewed. Without the
+   box, leaving out `release_tag` promotes the newest build; the run's title and
+   summary name the release it promoted.
 
 5. **Refresh the shared copy,** after every promotion, including one that goes back to an
    earlier release. Syphilis section builds and the syphilis merge read
@@ -328,7 +329,8 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
    ```
 
    This copies both files to `full-census-manager-latest` and `census-manager-latest`. Leave out
-   `release_tag` to promote the newest build. Promote refuses, and changes nothing, unless the
+   `release_tag` to promote the newest build (not with the review box or a reason: those need the
+   tag of the build you read). Promote refuses, and changes nothing, unless the
    SHIELD check passed for exactly these two files.
 
    - For a **Needs review** build, tick the review box (or add `-f reviewed_changes=true`) once

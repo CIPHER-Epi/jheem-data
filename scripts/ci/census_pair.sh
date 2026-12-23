@@ -103,6 +103,17 @@ verify() {  # <tag> <dir>
   echo "$full_tag and $smaller_tag are one build's pair; every asset matches its digest"
 }
 
+# Put a record on a release, trying four times. (--clobber deletes the old copy before it
+# uploads the new one, so a failed try can leave either the old record or none.)
+save() {  # <tag> <file>
+  local wait
+  for wait in 10 30 60 ""; do
+    gh release upload "$1" "$2" --repo "$REPO" --clobber && return
+    [[ -z "$wait" ]] || { echo "Saving $(basename "$2") on $1 failed; trying again in $wait seconds"; sleep "${RETRY_WAIT:-$wait}"; }
+  done
+  return 1
+}
+
 record() {  # <pair.json> <answer.json> <run url>
   local tag dir result detail line prev="" prev_line="" today
   result=$(jq -r .result "$2"); detail=$(jq -r '.detail // ""' "$2"); tag=$(jq -r .smaller.tag "$1")
@@ -112,8 +123,9 @@ record() {  # <pair.json> <answer.json> <run url>
     {schema_version: 1, result: $answer[0].result, detail: ($answer[0].detail // ""),
      full: $pair[0].full, smaller: $pair[0].smaller,
      private_run: ($answer[0].private_run // ""), run_url: $run, checked_at: $at}' > "$dir/answer.json"
-  # The conclusive answer already recorded for exactly these two files, if any.
-  if gh api "repos/$REPO/releases/tags/$tag" --jq '.assets[].name' | grep -qx shield_check.json; then
+  # A check with no answer: the conclusive answer already recorded for exactly these two files,
+  # if any. (A pass or fail replaces whatever is there, so nothing is read first.)
+  if [[ "$result" == inconclusive ]] && gh api "repos/$REPO/releases/tags/$tag" --jq '.assets[].name' | grep -qx shield_check.json; then
     mkdir -p "$dir/prev"
     gh release download "$tag" --repo "$REPO" --pattern shield_check.json --dir "$dir/prev" --clobber
     prev=$(jq -r --slurpfile pair "$1" '
@@ -124,7 +136,7 @@ record() {  # <pair.json> <answer.json> <run url>
   # The records are what Promote reads; the line in the notes is for people.
   if [[ "$result" == inconclusive ]]; then
     cp "$dir/answer.json" "$dir/shield_check_retry.json"
-    gh release upload "$tag" "$dir/shield_check_retry.json" --repo "$REPO" --clobber
+    save "$tag" "$dir/shield_check_retry.json" || stop "this check gave no answer, and that could not be saved on $tag"
     if [[ -n "$prev" ]]; then
       line="$prev_line; a check on $today gave no answer${detail:+ ($detail)}, so the $prev stands"
     else
@@ -132,7 +144,14 @@ record() {  # <pair.json> <answer.json> <run url>
     fi
   else
     cp "$dir/answer.json" "$dir/shield_check.json"
-    gh release upload "$tag" "$dir/shield_check.json" --repo "$REPO" --clobber
+    if ! save "$tag" "$dir/shield_check.json"; then
+      [[ "$result" == fail ]] || stop "the $result could not be saved on $tag. Run the Census SHIELD Check workflow again with this tag."
+      # Promote reads the record, so it can't know about this fail: say so where people look.
+      line="The SHIELD check of $tag FAILED, and that could not be saved on the release. Do not promote $tag: an earlier pass shown there must not be used, and neither must a written reason. Run the Census SHIELD Check workflow again with this tag."
+      echo "::error::$line"
+      echo "**$line**" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      exit 1
+    fi
     line="**SHIELD check:** $result${detail:+ ($detail)}, $today, [run]($3)"
   fi
   gh release view "$tag" --repo "$REPO" --json body --jq .body | tr -d '\r' \

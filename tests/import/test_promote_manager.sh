@@ -15,7 +15,7 @@ mkdir -p "$work/bin"
 printf '#!/usr/bin/env bash\nexec python3 -I "%s" "$@"\n' "$root/tests/import/fixtures/stub_gh.py" > "$work/bin/gh"
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" GH_LOG="$work/writes.log" GH_STORE="$work/store"
-export REPO=CIPHER-Epi/jheem-data GH_TOKEN=repo-token
+export REPO=CIPHER-Epi/jheem-data GH_TOKEN=repo-token RETRY_WAIT=0
 releases="$GH_STORE/CIPHER-Epi__jheem-data"; mkdir -p "$releases"
 H=hiv-surveillance-manager S=syphilis-manager
 release() {  # <tag> <manager file> [needs review]   a made-up release, with its own checksums
@@ -60,7 +60,7 @@ promoted() {  # <description> <alias> <dated tag> <promote arguments ...>
   check "  and keep the release's own" has "$releases/$alias/body.md" "Notes of $tag"
 }
 
-# The protections Promote Census has (review 12-22, #10).
+# Only from main, and only while main still clears the promotion.
 for m in hiv syphilis; do
   [[ $m == hiv ]] && tag=$H-v2027.01.05 || tag=$S-v2027.01.05
   PROMOTE_REF=refs/heads/old-branch refused "$m, run from another branch" "runs from main only" $m $tag
@@ -76,6 +76,10 @@ refused "an HIV tag given to syphilis" "is not a dated Syphilis" syphilis $H-v20
 refused "the alias itself" "is not a dated Syphilis" syphilis $S-latest
 refused "a release that isn't there" "was not found" syphilis $S-v2030.01.01
 refused "an HIV build that needs review, not reviewed" "review box ticked" hiv $H-v2027.01.12 false
+# A review is about the build someone read, so it needs that build's tag.
+refused "the review box ticked, no tag" "needs the tag of the build you reviewed" hiv "" true
+refused "the review box ticked, a tag of spaces" "needs the tag of the build you reviewed" hiv "  " true
+refused "the newest HIV build needs review: no tag, box not ticked" "review box ticked" hiv
 release $H-v2027.01.02 surveillance.manager.rdata; refused "an HIV build that doesn't say" "doesn't say whether" hiv $H-v2027.01.02
 release $H-v2027.01.03 surveillance.manager.rdata false; echo changed >> "$releases/$H-v2027.01.03/assets/surveillance.manager.rdata"
 refused "an HIV file that doesn't match the build's checksums" "does not match its SHA256SUMS.txt" hiv $H-v2027.01.03
@@ -95,10 +99,13 @@ PATH="$work/bad:$PATH" refused "a file without a published digest" "without a pu
 promoted "a syphilis build by name" $S-latest $S-v2027.01.05 syphilis " $S-v2027.01.05 "
 promoted "the newest syphilis build when none is named" $S-latest $S-v2027.01.05.2 syphilis
 promoted "an HIV build by name" $H-latest $H-v2027.01.05 hiv $H-v2027.01.05
-promoted "a reviewed HIV build, the newest" $H-latest $H-v2027.01.12 hiv "" true
+promoted "a reviewed HIV build, by name" $H-latest $H-v2027.01.12 hiv $H-v2027.01.12 true
 promoted "an HIV baseline by name" $H-latest hiv-surveillance-baseline-2026.09.01 hiv hiv-surveillance-baseline-2026.09.01
+GH_FAIL_CREATE=$S-latest GH_FAIL_TIMES=3 promote syphilis $S-v2027.01.05
+check "making the alias fails three times, then works: promoted" test $? -eq 0 -a -d "$releases/$S-latest"
 GH_FAIL_CREATE=$S-latest promote syphilis $S-v2027.01.05
-check "interrupted part way: it fails and says to run it again" has "$work/promote.txt" "Run it again with tag $S-v2027.01.05"
+check "it never works: fails after four tries" test $? -ne 0 -a "$(grep -c "create $S-latest" "$GH_LOG")" -eq 4
+check "  and says there is no default, and to run it again" has "$work/promote.txt" "no default Syphilis Manager now. Run it again with tag $S-v2027.01.05"
 promote syphilis $S-v2027.01.05
 check "  and running it again finishes it" diff -r "$releases/$S-v2027.01.05/assets" "$releases/$S-latest/assets"
 

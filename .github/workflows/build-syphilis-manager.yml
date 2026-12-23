@@ -29,12 +29,12 @@ name: Build Syphilis Manager
 # build once cleared shows its validation report and the detailed failure summary,
 # uploads its evidence and (from main) releases, as before.
 #
-# Two jobs (review 12-22, #11): the build job holds a read-only token and keeps no checkout
+# Two jobs: the build job holds a read-only token and keeps no checkout
 # credentials, so installing packages and running the merge can't write anything. When the
 # build may publish (cleared, routine, from main), it hands its files to the release job,
-# which installs and runs nothing, checks the hold and the candidate's digest again, commits
-# the updated structural spec if there is one, and creates the release. The spec commit now
-# goes with the release: a held build no longer changes it.
+# which installs and runs nothing, checks the hold and the candidate's digest again, creates
+# the release, and then commits the updated structural spec if there is one. A held build, or
+# one whose release fails, leaves the spec alone.
 
 on:
   workflow_dispatch:
@@ -173,7 +173,7 @@ jobs:
           done
           # Each alias is resolved once, here; the raw data and dependencies are then downloaded
           # from the dated release it names, so a new upload during the build can't give the
-          # recorded release and the files different dates (review 12-22, #7), and those
+          # recorded release and the files different dates, and those
           # aliases need hold no files. (Sections are checked against their snapshot below.)
           for item in "SECTIONS:$SECTIONS_RELEASE:Snapshot" "RAW:$RAW_RELEASE:Points to" "DEPS:$DEPS_RELEASE:Points to"; do
             IFS=: read -r name tag label <<< "$item"
@@ -647,30 +647,8 @@ jobs:
           [[ "$(sha256sum _ci_outputs/syphilis.manager.rdata | cut -d' ' -f1)" == "$CANDIDATE_SHA256" ]] \
             || { echo "syphilis.manager.rdata is not the file the build recorded"; exit 1; }
 
-      - name: Auto-update spec
-        # The structural spec the build regenerated (additions, or force_update_spec), committed
-        # with the release it describes. Touches only the spec.
-        if: steps.hold.outputs.held == 'false' && needs.build.outputs.spec_update == 'true'
-        run: |
-          set -euo pipefail
-          cp _ci_outputs/syphilis_manager_spec.json data_processing/syphilis.manager/validation/syphilis_manager_spec.json
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data_processing/syphilis.manager/validation/syphilis_manager_spec.json
-          if git diff --cached --quiet; then
-            echo "No spec changes"
-          else
-            git commit -q -m "Auto-update syphilis manager spec
-
-          Sections: $SECTIONS_RELEASE
-          Raw data: $RAW_RELEASE
-          Dependencies: $DEPS_RELEASE
-          jheem2: $JHEEM2_REF"
-            git push
-            echo "Spec updated: $(git rev-parse HEAD)"
-          fi
-
       - name: Create versioned release
+        id: release
         # Only what the build job handed over (its conditions above), checked again here.
         if: steps.hold.outputs.held == 'false'
         run: |
@@ -752,3 +730,33 @@ jobs:
             --notes "$NOTES" \
             $ASSETS
           echo "Published release: $VERSION_TAG"
+          echo "tag=$VERSION_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Auto-update spec
+        # The structural spec the build regenerated (additions, or force_update_spec), committed
+        # once the release it describes exists: if the release fails, the next build must raise
+        # the same differences again. Touches only the spec.
+        if: steps.hold.outputs.held == 'false' && needs.build.outputs.spec_update == 'true'
+        env:
+          VERSION_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cp _ci_outputs/syphilis_manager_spec.json data_processing/syphilis.manager/validation/syphilis_manager_spec.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data_processing/syphilis.manager/validation/syphilis_manager_spec.json
+          if git diff --cached --quiet; then
+            echo "No spec changes"
+          else
+            git commit -q -m "Auto-update syphilis manager spec
+
+          Release: $VERSION_TAG
+          Sections: $SECTIONS_RELEASE
+          Raw data: $RAW_RELEASE
+          Dependencies: $DEPS_RELEASE
+          jheem2: $JHEEM2_REF"
+            git push || {
+              echo "::error::$VERSION_TAG is published, but its spec change was not saved. Don't run this job again: it would publish the build a second time. The next build will raise the same differences from the spec."
+              exit 1; }
+            echo "Spec updated: $(git rev-parse HEAD)"
+          fi

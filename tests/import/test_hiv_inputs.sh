@@ -123,7 +123,7 @@ check "a rebuild: the consumer's syphilis manager is the dated one" \
   cmp -s "$box/work-rebuild/_ci_inputs/consumer/syphilis.manager.rdata" "$box/hosts/$(slug "$OLD")/syphilis-manager-v2026.10.30/syphilis.manager.rdata"
 check "a rebuild: the build info names the dated consumer" grep -qF '| **Consumer check syphilis** | `syphilis-manager-v2026.10.30` |' "$box/work-rebuild/_ci_outputs/build_info_rows.md"
 
-# A promotion while the build runs (review 12-22, #7): the syphilis alias moves on right after
+# A promotion while the build runs: the syphilis alias moves on right after
 # it is first looked up. What is recorded and what is downloaded must be the same release.
 cp -R "$box/hosts/$(slug "$NEW")/syphilis-manager-v2027.01.03" "$box/hosts/$(slug "$NEW")/syphilis-manager-latest.promoted"
 jq '.body = "**Promoted from:** `syphilis-manager-v2027.01.03`"' "$box/hosts/$(slug "$NEW")/syphilis-manager-latest/release.json" \

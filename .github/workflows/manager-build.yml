@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Read only: installing packages and running the merge never hold a token that can
-    # write releases (review 12-22, #11). The release job below writes, from this job's files.
+    # write releases. The release job below writes, from this job's files.
     permissions:
       contents: read
     outputs:
