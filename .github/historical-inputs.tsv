@@ -34,8 +34,8 @@ hiv-surveillance-manager-v2026.12.02	surveillance.manager.rdata	tfojo1/jheem_ana
 #
 # The December 17 HIV surveillance build (hiv-surveillance-manager-v2026.12.17), promoted in
 # tfojo1/jheem_analyses: its sections, the manager itself (the baseline for the first HIV build
-# here, which must reproduce its data), the movement archive and the syphilis manager its
-# consumer check used. Each digest is the one that build recorded (input_identity.txt) and
+# here, which must reproduce its data) and the syphilis manager its consumer check used. (Its raw
+# data, data-raw-v2026.12.09, is published in this repository with the same files.) Each digest is the one that build recorded (input_identity.txt) and
 # tfojo1/jheem_analyses published on 2026-12-22.
 hiv-sections-v2026.12.17	surveillance.manager_section1.rdata	tfojo1/jheem_analyses	6f418a1d49614ca84254f92013ce56f7f1d97e4bdbc08dd224319a729bc02f23
 hiv-sections-v2026.12.17	surveillance.manager_section2.rdata	tfojo1/jheem_analyses	857d886e592e1790842e9a577c97b7a5e46c8c8e22a679f1931e5f5ef35b62b3
@@ -44,7 +44,6 @@ hiv-sections-v2026.12.17	surveillance.manager_section4.rdata	tfojo1/jheem_analys
 hiv-sections-v2026.12.17	surveillance.manager_section5.rdata	tfojo1/jheem_analyses	aa2144ce102f53fa3b53a8a760cc478fc7a72f0f6a451585af7f2efd5d600383
 hiv-sections-v2026.12.17	SHA256SUMS.txt	tfojo1/jheem_analyses	a6fbb207f4bb8132d5c42a76cd67579adbaa4d183568668d1309fc3068bdf09d
 hiv-surveillance-manager-v2026.12.17	surveillance.manager.rdata	tfojo1/jheem_analyses	bfd4b4c4f8f8079930dee97c15dbd59dbd539b1070563de14601333c935a8bd7
-data-raw-v2026.12.09	data-raw-movement.tar.gz	tfojo1/jheem_analyses	be9ba2c8d9852475c814c55ff101579f94ce8e32dc386314889db85817f2b8fa
 syphilis-manager-v2026.12.17	syphilis.manager.rdata	tfojo1/jheem_analyses	77538484883ab684b8b3385584280efa069fb727a858038f91be9f79290d6eb9
 #
 # The December 4 syphilis build (syphilis-manager-v2026.12.04; its release notes give the
@@ -106,3 +105,15 @@ syphilis-sections-v2026.12.09	syphilis.manager_section3.rdata	tfojo1/jheem_analy
 syphilis-sections-v2026.12.09	syphilis.manager_section4.rdata	tfojo1/jheem_analyses	15aef4fbbffd136f42cc00c667ffbb014fbcf78fd00d30d0c79283edaf2e896e
 syphilis-manager-v2026.12.09	syphilis.manager.rdata	tfojo1/jheem_analyses	782beedd8eb73306bbf44a115c7d9b8762cc6942f775c3acf5570d91deeb6812
 syphilis-manager-v2026.12.09	validation_report.txt	tfojo1/jheem_analyses	7feba0a5ed720116b87eaf608baab7a5397809733d7f5a47b1715dedea772ada
+#
+# The December 17 syphilis build (syphilis-manager-v2026.12.17), promoted in
+# tfojo1/jheem_analyses: its sections, for the first syphilis build here, which must have its
+# data. Each section's digest is the one that build recorded (input_identity.txt); all are
+# those tfojo1/jheem_analyses published on 2026-12-23. Its raw data (data-raw-v2026.12.09) and
+# dependencies (data-managers-v2026.12.03) are published in this repository with the same files.
+syphilis-sections-v2026.12.10	SHA256SUMS.txt	tfojo1/jheem_analyses	0265c0835ea501407a0106851601eeeccaf7e36a29707de663956d26fe4f5c87
+syphilis-sections-v2026.12.10	provenance.json	tfojo1/jheem_analyses	6c7132debb08e0c7cb74beafa8bc7230e9d118c8d35c0ec50a755b7cc42f41ba
+syphilis-sections-v2026.12.10	syphilis.manager_section1.rdata	tfojo1/jheem_analyses	9c53ad6dec4b7959a1a6f117c6347305a0fb769eef455da1ef20daacf7fb5a78
+syphilis-sections-v2026.12.10	syphilis.manager_section2.rdata	tfojo1/jheem_analyses	80aad8790732ff5ac3fa6c213ea3b8acfb7a2a9098281bc1db25ad31a930afe8
+syphilis-sections-v2026.12.10	syphilis.manager_section3.rdata	tfojo1/jheem_analyses	bd8d6d37073abda729b225aebb80a091eb218f809e6e5a8f00179db50085e213
+syphilis-sections-v2026.12.10	syphilis.manager_section4.rdata	tfojo1/jheem_analyses	0b2bf071fcbf69799958396d77f5b2874bcfd66c69ab5a16f8877ad1f1b8ed4f
