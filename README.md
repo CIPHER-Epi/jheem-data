@@ -4,12 +4,11 @@ Builds, checks and releases for the JHEEM data managers: census, HIV surveillanc
 syphilis. The code was imported from `tfojo1/jheem_analyses` on December 9, 2026
 ([import](import/README.md)).
 
-**The census and the HIV surveillance manager are built and promoted here since December 22,
-2026,** and analyses load them from here. Syphilis is still built and promoted in
-[`tfojo1/jheem_analyses`](https://github.com/tfojo1/jheem_analyses/releases) until it moves; until
-then the HIV build reads the raw data and the syphilis manager from there.
-[`.github/publication-hold`](.github/publication-hold) lists what may not be published from
-here yet.
+**All three are built and promoted here,** and analyses load them from here: the census and HIV
+since December 22, 2026, syphilis since December 23. Releases made before that stay in
+[`tfojo1/jheem_analyses`](https://github.com/tfojo1/jheem_analyses/releases) and still load by tag.
+To stop something from being published from here, add it to
+[`.github/publication-hold`](.github/publication-hold).
 
 ## A new census
 
@@ -34,9 +33,20 @@ Keep this checkout next to `jheem_analyses` and `jheem2`
    back, promote an earlier tag.
 
 More detail, including what each answer means: [`scripts/README.md`](scripts/README.md#census-manager).
-A new HIV surveillance manager works the same way, with `scripts/upload_hiv_sections.R` and the
-HIV Build and Promote workflows, and no SHIELD check:
-[`scripts/README.md`](scripts/README.md#hiv-surveillance-manager).
+
+## A new HIV surveillance or syphilis manager
+
+The same steps, with no SHIELD check:
+
+| | Upload | Build and promote | Detail |
+|---|---|---|---|
+| **HIV** | `Rscript scripts/upload_hiv_sections.R Q:` | the **HIV Surveillance Manager** workflows | [guide](scripts/README.md#hiv-surveillance-manager) |
+| **Syphilis** | `Rscript scripts/upload_sections.R Q:` | the **Syphilis Manager** workflows | [guide](scripts/README.md#syphilis-manager) |
+
+**SHIELD v2 doesn't get a new syphilis manager yet.** Promoting one reaches everyone on `master` of
+`jheem_analyses`. The `shield-v2` branch keeps loading the last syphilis manager published in
+`tfojo1/jheem_analyses` (December 17), with no warning, until `master` has been merged into it. The
+same goes for a new census.
 
 ## Workflows
 
@@ -45,6 +55,7 @@ HIV Build and Promote workflows, and no SHIELD check:
 | **Build Census Manager**, **Build HIV Surveillance Manager**, **Build Syphilis Manager** | Build a manager from its uploaded sections, compare it with the promoted one, and publish a dated pre-release (when its hold allows) |
 | **Promote Census Manager**, **Promote HIV Surveillance Manager**, **Promote Syphilis Manager** | Make a dated build the one people get (`-latest`) |
 | **Census SHIELD Check** | Started by Build Census Manager after each build. Start it by hand only to retry a check that gave no answer |
+| **Check jheem2 dev** | Runs by itself when jheem2's `dev` branch changes: builds the HIV manager with it, to catch a change that would break a build. Publishes no release |
 | **Shared build steps** | The steps the Build workflows share. It can't be started by itself |
 | **Test: …** | Run by themselves on pull requests, with made-up data only |
 

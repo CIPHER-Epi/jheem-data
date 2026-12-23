@@ -12,11 +12,10 @@ source. [`check_source.py`](check_source.py) checks this against the source comm
 the **Test: imported code, publication holds and build steps** workflow runs it on pull
 requests.
 
-The census and the HIV surveillance manager are built and promoted here since 2026-12-22, and
-their scripts are edited here. Syphilis is still built, released and promoted in
-`tfojo1/jheem_analyses` until it moves, and its code is edited there. A script both use (such
-as `data_processing/aggregate_county_to_msa_new.R`) has a copy in each repository until then:
-an edit to one must be carried to the other, with the routine below.
+All three managers are built and promoted here, and their scripts are edited here: the census and
+HIV since 2026-12-22, syphilis since 2026-12-23. The copies in `tfojo1/jheem_analyses` stay until
+the analysis code moves, but nothing is built from them. If someone does edit one there, carry the
+edit across with the routine below.
 
 ## Carrying edits from tfojo1/jheem_analyses
 
@@ -109,19 +108,17 @@ A syphilis build run from `main` may also commit an updated structural spec
 (`syphilis_manager_spec.json`, structure only). Its release job does that with the release, so
 a held build doesn't.
 
-## Not yet usable from this repository
+## Build inputs, and what isn't usable from this repository
 
 - **Build inputs.** The builds read their input releases from this repository:
   - syphilis: `syphilis-sections-latest`, `data-raw-latest`, `data-managers-latest`
   - HIV: `hiv-sections-latest`, `data-raw-latest`, the
-    `hiv-surveillance-manager-latest` baseline, and `syphilis-manager-latest`; its census
-    is the declared `census-manager-v2026.11.05`, a historical input (below)
-  - census: `census-sections-latest` and the `full-census-manager-latest` baseline (for the
-    first build here, name `census-manager-v2026.11.05`, a historical input)
+    `hiv-surveillance-manager-latest` baseline, `syphilis-manager-latest`, and the census
+    `data_processing/census.manager/FULL_CENSUS_RELEASE` declares
+  - census: `census-sections-latest` and the `full-census-manager-latest` baseline
 
-  None of these exist here yet, so a build with its default inputs stops before
-  installing anything (step *Resolve the inputs*). A build can instead name historical
-  inputs: dated releases in `tfojo1/jheem_analyses` listed in
+  All of them exist here since 2026-12-23, so a build needs nothing from another repository.
+  A rebuild of an older release can name historical inputs: dated releases in `tfojo1/jheem_analyses` listed in
   [`.github/historical-inputs.tsv`](../.github/historical-inputs.tsv) with the SHA-256
   each asset must have. Those are read from there and nowhere else; every other input,
   and every `*-latest` alias, only from this repository. An input missing from its host
@@ -165,9 +162,6 @@ a held build doesn't.
 - **Serialized inputs left out:** `nsduh_processing_new.R` reads
   `age_regroup_state.RData` and `age_regroup_substate_region.RData` from
   `data_processing/hiv.surveillance.manager/`. Those files are not republished here.
-- **The scheduled jheem2 check** (`check-jheem2-dev.yml`) is data-side but not enabled
-  here. It runs the HIV build every six hours, so it waits until this repository has
-  that build's input releases.
 
 ## Shared file from the application
 
