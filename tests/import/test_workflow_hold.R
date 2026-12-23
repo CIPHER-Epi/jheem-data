@@ -9,7 +9,7 @@
 # held a build's run summary leaves out the data-quality detail. Each hold step is also
 # run, in a sandbox, against a held, a cleared, a missing, an empty, a directory and an
 # unreadable hold file, and without the helper: only the cleared policy may publish.
-# The one write left open is the syphilis spec commit (a structural spec, not a release).
+# The one commit a workflow pushes is the syphilis spec, in the release job, under the same hold.
 # One upload is not publication from this repository: in manager-build.yml, a private
 # caller may keep its candidate as its own artifact (retain_candidate). That step must be
 # gated on the private-retention check (id: private, scripts/ci/private_retention.sh,
@@ -75,7 +75,7 @@ check.workflows <- function(dir) {
       for (i in seq_along(steps)) {
         step <- steps[[i]]
         if (grepl("git push", step$run %||% "", fixed = TRUE) &&
-            !identical(unname(open.writes[name]), step.names[[i]]))
+            (!identical(unname(open.writes[name]), step.names[[i]]) || !length(hold.build) || hold.build[[1]] > i || !gated(step)))
           fail(name, ": '", step.names[[i]], "' pushes commits")
         if (!publishes(step)) next
         checked <- checked + 1L
@@ -222,11 +222,11 @@ lenient <- paste('bash scripts/ci/publication_cleared.sh hiv-builds || status=$?
 if (!length(check.hold.steps(list(lenient = lenient))))
   result$failures <- c(result$failures, "negative control: a caller that treats read errors as clearance was not caught")
 # Build: an artifact, a release (with the census's second one) and the private caller's
-# candidate (3); syphilis build: two artifacts and a release (3); the census SHIELD check:
+# candidate (3); syphilis build: three artifacts and a release (4); the census SHIELD check:
 # the result recorded on a release (1); each promotion: one step that deletes and recreates
 # the latest release, or both for the census (3).
-if (result$checked != 10L) result$failures <- c(result$failures,
-  sprintf("found %d publishing steps; expected 10", result$checked))
+if (result$checked != 11L) result$failures <- c(result$failures,
+  sprintf("found %d publishing steps; expected 11", result$checked))
 
 # Negative control: the same workflows with one gate removed must fail.
 control <- tempfile("workflows-"); dir.create(control)

@@ -1,6 +1,6 @@
 # build-syphilis-manager.yml from the merge to the end, as the workflow runs it, with
 # fabricated data only. Part 1 checks the workflow's text; part 2 runs each step's own
-# script (bash -e) in a scratch git workspace for eleven scenarios, with stubs:
+# script (bash -e) in a scratch git workspace for fifteen scenarios, with stubs:
 #   - Rscript: the merge, run_validation.R, generate_spec.R and census/compare.R print
 #     made-up values (CANARIES below) and write made-up files; anything else (the
 #     reproduction assessment) runs the real Rscript;
@@ -24,6 +24,7 @@ root <- getwd()
 workflow <- ".github/workflows/build-syphilis-manager.yml"
 w <- yaml::read_yaml(workflow)
 steps <- w$jobs$build$steps
+release_steps <- w$jobs$release$steps
 failures <- 0L
 expect <- function(name, ok, detail = "") {
   cat(if (isTRUE(ok)) "ok  " else "FAIL", name, if (!isTRUE(ok)) paste0("(", detail, ")") else "", "\n")
@@ -58,6 +59,11 @@ check_text <- function(file) {
     if (grepl("git tag|git push --tags|gh release (upload|edit|delete)", s$run %||% "")) problems <- c(problems, paste0(name, ": writes a tag"))
     if (grepl("^actions/cache@", s$uses %||% "")) problems <- c(problems, paste0(name, ": actions/cache saves after every build"))
   }
+  for (s in ws$jobs$release$steps %||% list()) {
+    if (grepl("${{", s$run %||% "", fixed = TRUE)) problems <- c(problems, paste0("release job, ", s$name, ": an expression inside run"))
+    if (grepl("git tag|git push --tags|gh release (upload|edit|delete)", s$run %||% "")) problems <- c(problems, paste0("release job, ", s$name, ": writes a tag"))
+  }
+  problems <- c(problems, check_tokens(ws))
   for (k in names(seen)[!seen]) problems <- c(problems, paste("no step runs", DATA_COMMANDS[[k]]))
   get <- function(n) { x <- Filter(function(s) identical(s$name, n), st); if (length(x)) x[[1]] else list() }
   restore <- get("Restore R packages")
@@ -72,6 +78,31 @@ check_text <- function(file) {
   for (k in names(defaults)) if (!identical(inputs[[k]]$default, defaults[[k]]))
     problems <- c(problems, sprintf("input %s: default is not '%s'", k, defaults[[k]]))
   c(problems, check_scenarios(st))
+}
+
+# Review 12-22, #11: the build job (installs, merge, validation, spec generation) holds a read-only
+# token and keeps no checkout credentials; only the release job writes (the spec commit and the
+# release), after checking the hold and the candidate's digest again, and it runs no R.
+check_tokens <- function(ws) {
+  problems <- character()
+  b <- ws$jobs$build; r <- ws$jobs$release
+  if (!identical(b$permissions, list(contents = "read"))) problems <- c(problems, "build job: its token can do more than read contents")
+  for (s in b$steps) if (grepl("^actions/checkout@", s$uses %||% "") && !isFALSE(s$with[["persist-credentials"]]))
+    problems <- c(problems, paste0("build job: '", s$name, "' keeps its credentials in the checkout"))
+  if (any(grepl("git push", vapply(b$steps, function(s) s$run %||% "", ""), fixed = TRUE)))
+    problems <- c(problems, "build job: pushes commits")
+  if (is.null(r) || !identical(r$needs, "build") || !identical(r[["if"]], "needs.build.outputs.publish == 'true'") ||
+      !identical(r$permissions, list(contents = "write")))
+    return(c(problems, "release job: missing, or not limited to what the build hands over"))
+  names <- vapply(r$steps, function(s) s$name %||% "", "")
+  at <- function(n) match(n, names)
+  if (anyNA(at(c("Check the publication hold", "Check they are the files the build made", "Auto-update spec", "Create versioned release"))) ||
+      !(at("Check the publication hold") < at("Check they are the files the build made") &&
+        at("Check they are the files the build made") < min(at("Auto-update spec"), at("Create versioned release"))))
+    problems <- c(problems, "release job: the hold and the candidate's digest are not checked before it writes")
+  if (any(grepl("Rscript|install", vapply(r$steps, function(s) s$run %||% "", ""))))
+    problems <- c(problems, "release job: runs R or installs packages while it can write")
+  problems
 }
 
 # The workflow's conditions, evaluated: conjunctions of always(), success(), failure(),
@@ -98,19 +129,19 @@ plan_context <- function(held, reference, ref) {
     list("steps.hold.outputs.held" = held, "inputs.reference_release_tag" = reference, "github.ref" = ref,
          "steps.packages.outputs.cache-hit" = "false", "steps.validation.outputs.spec_update" = "true"))
 }
-PUBLISHING <- c("Save R packages", "Upload build artifacts", "Upload candidate manager", "Create versioned release",
-                "Auto-update spec")
+HANDOVER <- c("Generate the updated spec", "Hand the release to the release job", "Upload the files for the release job")
+PUBLISHING <- c("Save R packages", "Upload build artifacts", "Upload candidate manager", HANDOVER)
 check_scenarios <- function(st) {
   problems <- character()
   ref <- "syphilis-manager-v2026.12.04"
   cases <- list(
     list("cleared, routine, main (Zoe's build)", plan_context("false", "", "refs/heads/main"),
-         c("Save R packages", "Upload build artifacts", "Create versioned release", "Auto-update spec")),
+         c("Save R packages", "Upload build artifacts", HANDOVER)),
     list("cleared, routine, another branch", plan_context("false", "", "refs/heads/feature"),
          c("Save R packages", "Upload build artifacts", "Upload candidate manager")),
     list("cleared, rebuild, main", plan_context("false", ref, "refs/heads/main"), character()),
     list("cleared, rebuild, another branch", plan_context("false", ref, "refs/heads/feature"), character()),
-    list("held, routine, main", plan_context("true", "", "refs/heads/main"), "Auto-update spec"),
+    list("held, routine, main", plan_context("true", "", "refs/heads/main"), character()),
     list("held, routine, another branch", plan_context("true", "", "refs/heads/feature"), character()),
     list("held, rebuild, main", plan_context("true", ref, "refs/heads/main"), character()))
   for (case in cases) {
@@ -137,8 +168,10 @@ mutate <- function(from, to) {
 controls <- list(
   "the validation run without quiet_step" = mutate("bash scripts/ci/quiet_step.sh _ci_outputs/validation_report.txt \\", "\\"),
   "the merge's output teed" = mutate("bash scripts/ci/quiet_step.sh _ci_outputs/build_log.txt \\", "tee _ci_outputs/x < <(true); \\"),
-  "a rebuild that updates the spec" = mutate("github.ref == 'refs/heads/main' && inputs.reference_release_tag == '' && steps.validation.outputs.spec_update",
-                                             "github.ref == 'refs/heads/main' && steps.validation.outputs.spec_update"),
+  "a rebuild that updates the spec" = mutate("github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && inputs.reference_release_tag == '' && steps.validation.outputs.spec_update",
+                                             "github.ref == 'refs/heads/main' && steps.hold.outputs.held == 'false' && steps.validation.outputs.spec_update"),
+  "a build job that keeps its checkout credentials" = mutate("          persist-credentials: false", "          persist-credentials: true"),
+  "a build job that can write" = mutate("      contents: read", "      contents: write"),
   "evidence uploaded for a rebuild" = mutate("always() && steps.hold.outputs.held == 'false' && steps.plan.outputs.evidence_artifact == 'true'",
                                              "always() && steps.hold.outputs.held == 'false'"),
   "a cache saved for a rebuild" = mutate(" && steps.plan.outputs.package_cache == 'true'", ""),
@@ -300,10 +333,9 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
                  COMPARE_REPORT = report_file, COMPARE_STATUS = "0")
   file.create(file.path(ws, c("summary.out", "gh_calls.out")))
   failed <- FALSE; ran <- character(); would_upload <- character(); failed_at <- NA_character_
-  for (i in RUN_FROM:length(steps)) {
-    s <- steps[[i]]
-    if (!evaluate(s[["if"]], context, failed)) next
-    if (!is.null(s$uses)) { would_upload <- c(would_upload, s$name); next }
+  run_step <- function(s, i, extra_env = character()) {
+    if (!evaluate(s[["if"]], context, failed)) return(invisible())
+    if (!is.null(s$uses)) { if (grepl("upload-artifact", s$uses)) would_upload <<- c(would_upload, s$name); return(invisible()) }
     script <- gsub("/usr/bin/time -v -o", file.path(bin, "gnu-time -o"), s$run, fixed = TRUE)
     step_env <- vapply(s$env %||% list(), function(v) {
       v <- as.character(v); m <- regmatches(v, regexec("^\\$\\{\\{ ([^}]+) \\}\\}$", v))[[1]]
@@ -311,18 +343,29 @@ run_scenario <- function(name, held, reference = "", ref = "refs/heads/main", me
     }, "")
     out <- file.path(ws, sprintf("step%02d.out", i)); f <- file.path(ws, sprintf("step%02d.sh", i)); writeLines(script, f)
     gh_out <- file.path(ws, sprintf("output%02d.out", i)); file.create(gh_out)
-    env <- c(job_env, step_env, fixed_env, GITHUB_OUTPUT = gh_out)
+    env <- c(job_env, extra_env, step_env, fixed_env, GITHUB_OUTPUT = gh_out)
     old <- setwd(ws)
     code <- system2("env", c(paste0(names(env), "=", shQuote(env)), "bash", "-e", f), stdout = out, stderr = out)
     setwd(old)
-    ran <- c(ran, s$name)
+    ran <<- c(ran, s$name)
     if (TO_CONSOLE) {  # what the build's job log would show for this step
       cat(sprintf("::group::%s / %s (exit %d)\n", name, s$name, code)); printed_steps <<- printed_steps + 1L
       writeLines(readLines(out)); cat("::endgroup::\n")
     }
     if (!is.null(s$id)) for (line in readLines(gh_out)) if (grepl("=", line, fixed = TRUE))
-      context[[paste0("steps.", s$id, ".outputs.", sub("=.*$", "", line))]] <- sub("^[^=]*=", "", line)
-    if (code != 0L && !failed) { failed <- TRUE; failed_at <- s$name }
+      context[[paste0("steps.", s$id, ".outputs.", sub("=.*$", "", line))]] <<- sub("^[^=]*=", "", line)
+    if (code != 0L && !failed) { failed <<- TRUE; failed_at <<- s$name }
+  }
+  for (i in RUN_FROM:length(steps)) run_step(steps[[i]], i)
+  # The release job, when the build hands over (its own hold step is tested in test_workflow_hold.R;
+  # the hold is the build's here): the job's outputs as GitHub passes them, its steps in this workspace.
+  if (!failed && identical(context[["steps.handover.outputs.publish"]], "true")) {
+    for (k in c("publish", "build_date", "candidate_sha256", "spec_update", "spec_action"))
+      context[[paste0("needs.build.outputs.", k)]] <- context[[paste0("steps.handover.outputs.", k)]] %||% ""
+    release_env <- c(BUILD_DATE = context[["needs.build.outputs.build_date"]],
+                     CANDIDATE_SHA256 = context[["needs.build.outputs.candidate_sha256"]],
+                     SPEC_ACTION = context[["needs.build.outputs.spec_action"]], JHEEM2_REF = "dev")
+    for (j in seq_along(release_steps)) if (!identical(release_steps[[j]]$id, "hold")) run_step(release_steps[[j]], 50L + j, release_env)
   }
   console <- unlist(lapply(list.files(ws, "^step[0-9]+\\.out$", full.names = TRUE), readLines))
   summary <- readLines(file.path(ws, "summary.out"))
@@ -363,19 +406,29 @@ expect("held, routine, main: succeeds with a compact summary; no spec push, rele
 
 r <- run_scenario("held routine main additions", held = "true", validation = "additions")
 common("held, routine, main, additions", r)
-expect("held, routine, main, additions: the spec is updated and pushed (the one write not held), touching only the spec",
-       is.na(r$failed_at) && identical(r$pushed, SPEC) && leaks(r$commit_message) == 0 && !r$release && !length(r$would_upload),
+expect("held, routine, main, additions: the spec is not pushed while held (it goes with the release); no release or upload",
+       is.na(r$failed_at) && !length(r$pushed) && !r$release && !length(r$would_upload) && !("Auto-update spec" %in% r$ran),
        paste(r$failed_at, paste(r$pushed, collapse = ",")))
 
 r <- run_scenario("held routine main force", held = "true", validation = "fail", force = "true")
-expect("held, routine, main, regressions with force_update_spec: the spec is force-updated and pushed",
-       is.na(r$failed_at) && identical(r$pushed, SPEC) && grepl("force_update", row(r, "Spec")), paste(r$failed_at))
+expect("held, routine, main, regressions with force_update_spec: recorded as force_update, not pushed while held",
+       is.na(r$failed_at) && !length(r$pushed) && grepl("force_update", row(r, "Spec")), paste(r$failed_at))
 
 r <- run_scenario("cleared routine main pass", held = "false")
 common("cleared, routine, main", r, full_summary = TRUE)
-expect("cleared, routine, main: releases (as before) with the validation report in its notes, and uploads its evidence",
-       is.na(r$failed_at) && r$release && identical(r$would_upload, "Upload build artifacts") && !length(r$pushed) &&
-         leaks(readLines(file.path(r$ws, "gh_release.out"))) > 0, paste(r$failed_at, r$would_upload))
+expect("cleared, routine, main: the release job releases (as before) with the validation report in its notes; evidence and the release files uploaded",
+       is.na(r$failed_at) && r$release && setequal(r$would_upload, c("Upload build artifacts", "Upload the files for the release job")) &&
+         !length(r$pushed) && leaks(readLines(file.path(r$ws, "gh_release.out"))) > 0 &&
+         all(c("Hand the release to the release job", "Check they are the files the build made", "Create versioned release") %in% r$ran) &&
+         any(grepl("syphilis-manager-v[0-9]{4}[.][0-9]{2}[.][0-9]{2}$", readLines(file.path(r$ws, "gh_release.out")))),
+       paste(r$failed_at, paste(r$would_upload, collapse = ",")))
+
+r <- run_scenario("cleared routine main additions", held = "false", validation = "additions")
+common("cleared, routine, main, additions", r, full_summary = TRUE)
+expect("cleared, routine, main, additions: the release job commits the regenerated spec (touching only the spec) and releases",
+       is.na(r$failed_at) && identical(r$pushed, SPEC) && leaks(r$commit_message) == 0 && r$release &&
+         "Generate the updated spec" %in% r$ran && "Auto-update spec" %in% r$ran,
+       paste(r$failed_at, paste(r$pushed, collapse = ",")))
 
 r <- run_scenario("cleared routine branch pass", held = "false", ref = "refs/heads/feature")
 common("cleared, routine, another branch", r, full_summary = TRUE)
