@@ -2,7 +2,7 @@ name: "Test: held builds keep data out of logs (syphilis)"
 
 # Checks on GitHub's own runner, with fabricated data only, what Build Syphilis Manager prints
 # and may write. tests/import/test_syphilis_workflow.R runs that workflow's own steps, from the
-# merge on, in thirteen success and failure scenarios (held, cleared, routine, rebuild; a failed
+# merge on, in fifteen success and failure scenarios (held, cleared, routine, rebuild; a failed
 # merge, a crashed validation, a rebuild that is not reproduced, a Dec 9-like rebuild whose
 # structural failures match or differ from its reference's) with a stub R that prints made-up
 # values (tests/import/fixtures/syphilis_canaries.txt), a stub gh that records but never
@@ -71,7 +71,7 @@ jobs:
         run: |
           echo "Warning: syphilis log-safety control annotation (expected; no data)"
 
-      - name: Run the build's steps in thirteen scenarios (their output to this log and summary)
+      - name: Run the build's steps in fifteen scenarios (their output to this log and summary)
         env:
           SYPHILIS_STEPS_TO_CONSOLE: 'true'
         run: Rscript tests/import/test_syphilis_workflow.R
