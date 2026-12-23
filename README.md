@@ -28,8 +28,9 @@ Keep this checkout next to `jheem_analyses` and `jheem2`
    answer (pass, fail or inconclusive) is on the `census-manager-v…` release. If it's
    inconclusive, run **Census SHIELD Check** by hand with that tag.
 5. **Promote:** Actions → **Promote Census Manager** → Run workflow, with the dated tag of the
-   build you read. It needs the check's pass, and the review box ticked if the build needs review. From then on, every census load that names no release gets the new full census. To go
-   back, promote an earlier tag.
+   build you read. It needs the check's pass, and the review box ticked if the build needs review.
+   From then on, every census load that names no release gets the new full census. To go back,
+   promote an earlier tag.
 
 More detail, including what each answer means: [`scripts/README.md`](scripts/README.md#census-manager).
 
