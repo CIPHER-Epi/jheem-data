@@ -9,13 +9,8 @@
 #     repository existed. It is read only if .github/historical-inputs.tsv lists it, from
 #     the repository named there, and each asset must have the SHA-256 recorded there when
 #     it was listed (GitHub's releases are mutable; the published digest is recorded too).
-#   - A shared input: while a manager's config.sh names SHARED_INPUTS_REPO (HIV, while the
-#     syphilis manager and the raw data it shares are still published in tfojo1/jheem_analyses),
-#     its raw data and syphilis manager (data-raw-*, syphilis-manager-*), aliases included,
-#     are read from that repository, unless listed as historical, and checked against the
-#     digest GitHub publishes.
-#   - Every other input, including every other *-latest alias, is read from DATA_REPO only,
-#     and checked against the digest GitHub publishes for it.
+#   - Every other input, including every *-latest alias, is read from DATA_REPO only, and
+#     checked against the digest GitHub publishes for it.
 # Neither host stands in for the other: an input missing from its host is an error.
 # The list is tracked and must be readable: if it is missing, empty (no bytes) or
 # unreadable, no input is read at all, rather than its tags being taken for new ones. A
@@ -60,9 +55,6 @@ input_host() {  # <tag>
   if [[ -n "$repos" ]]; then
     [[ $(wc -l <<< "$repos") -eq 1 ]] || { echo "Historical tag $1 is listed under more than one repository" >&2; return 1; }
     echo "historical $repos"
-  elif [[ -n "${SHARED_INPUTS_REPO:-}" && "$1" =~ ^(data-raw|syphilis-manager)- ]]; then
-    [[ "$SHARED_INPUTS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Odd SHARED_INPUTS_REPO: $SHARED_INPUTS_REPO" >&2; return 1; }
-    echo "shared $SHARED_INPUTS_REPO"
   else
     [[ -n "$DATA_REPO" ]] || { echo "Neither DATA_REPO nor REPO is set" >&2; return 1; }
     echo "new $DATA_REPO"
@@ -273,9 +265,7 @@ select_census_release() {  # <census input, may be empty> <declaration file>
 # are read only from DATA_REPO (a historical tag is never an alias).
 dated_release() {  # <tag> <label>
   if [[ "$1" != *latest* ]]; then echo "$1"; return; fi
-  local kind host
-  read -r kind host < <(input_host "$1") || return 1
-  gh release view "$1" --repo "$host" --json body -q .body \
+  gh release view "$1" --repo "$DATA_REPO" --json body -q .body \
     | sed -E -n "s/^\*\*$2:\*\* \`([^\`]*)\`.*/\1/p" | head -1
 }
 

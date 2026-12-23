@@ -136,13 +136,11 @@ for (repo in c(OLD, NEW)) {   # every routine input on the data repository only
         release(NEW, "hiv-sections-v2027.01.01", list(SHA256SUMS.txt = "sums"))
         release(NEW, "hiv-surveillance-manager-latest", list(surveillance.manager.rdata = "baseline"), "**Promoted from:** `hiv-surveillance-manager-v2027.01.02`")
         release(NEW, "hiv-surveillance-manager-v2027.01.02", list(surveillance.manager.rdata = "baseline"))
+        release(NEW, "data-raw-latest", list(`data-raw-movement.tar.gz` = movement), "**Points to:** `data-raw-v2027.01.01`")
+        release(NEW, "data-raw-v2027.01.01", list(`data-raw-movement.tar.gz` = movement))
+        release(NEW, "syphilis-manager-latest", list(syphilis.manager.rdata = "syphilis"), "**Promoted from:** `syphilis-manager-v2027.01.02`")
+        release(NEW, "syphilis-manager-v2027.01.02", list(syphilis.manager.rdata = "syphilis"))
     }
-    # The raw data and syphilis manager: on the data repository, and on the original host, where
-    # config.sh's SHARED_INPUTS_REPO reads them until syphilis moves (tests/import/test_hiv_inputs.sh).
-    release(repo, "data-raw-latest", list(`data-raw-movement.tar.gz` = movement), "**Points to:** `data-raw-v2027.01.01`")
-    release(repo, "data-raw-v2027.01.01", list(`data-raw-movement.tar.gz` = movement))
-    release(repo, "syphilis-manager-latest", list(syphilis.manager.rdata = "syphilis"), "**Promoted from:** `syphilis-manager-v2027.01.02`")
-    release(repo, "syphilis-manager-v2027.01.02", list(syphilis.manager.rdata = "syphilis"))
     # Both hosts publish both aliases; neither may ever be read.
     release(repo, "census-manager-latest", list(census.manager.rdata = "smaller census, made up"), "**Promoted from:** `census-manager-v2027.02.01`")
     release(repo, "full-census-manager-latest", list(full.census.manager.rdata = FULL("full-census-manager-v2027.01.15")),

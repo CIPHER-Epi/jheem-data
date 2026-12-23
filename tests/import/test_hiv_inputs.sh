@@ -40,10 +40,6 @@ release "$OLD" syphilis-manager-latest "**Promoted from:** \`syphilis-manager-v2
 release "$NEW" data-raw-latest "**Points to:** \`data-raw-v2027.01.01\`" "data-raw-movement.tar.gz=$box/movement.tar.gz"
 release "$NEW" census-manager-latest "**Promoted from:** \`census-manager-v2027.01.01\`" "census.manager.rdata=census-new"
 release "$NEW" syphilis-manager-latest "**Promoted from:** \`syphilis-manager-v2027.01.02\`" "syphilis.manager.rdata=syphilis-new"
-# On the original host, for a manager reading its shared inputs there (SHARED_INPUTS_REPO): a raw
-# data alias and the unlisted dated release it names.
-release "$OLD" data-raw-latest "**Points to:** \`data-raw-v2026.12.09\`" "data-raw-movement.tar.gz=$box/movement.tar.gz"
-release "$OLD" data-raw-v2026.12.09 "" "data-raw-movement.tar.gz=$box/movement.tar.gz"
 # The dated releases the aliases name (each alias is resolved once, then its dated release read).
 release "$NEW" data-raw-v2027.01.01 "" "data-raw-movement.tar.gz=$box/movement.tar.gz"
 release "$NEW" syphilis-manager-v2027.01.02 "" "syphilis.manager.rdata=syphilis-new"
@@ -126,21 +122,6 @@ check "a rebuild: recorded as the Dec 2 build recorded them" bash -c "
 check "a rebuild: the consumer's syphilis manager is the dated one" \
   cmp -s "$box/work-rebuild/_ci_inputs/consumer/syphilis.manager.rdata" "$box/hosts/$(slug "$OLD")/syphilis-manager-v2026.10.30/syphilis.manager.rdata"
 check "a rebuild: the build info names the dated consumer" grep -qF '| **Consumer check syphilis** | `syphilis-manager-v2026.10.30` |' "$box/work-rebuild/_ci_outputs/build_info_rows.md"
-
-# HIV until syphilis moves (config.sh: SHARED_INPUTS_REPO): its raw data and syphilis manager are
-# read from the original host, aliases included; the census as declared; nothing from $NEW.
-run shared RAW_RELEASE=data-raw-latest CENSUS_RELEASE= SHARED_INPUTS_REPO="$OLD"
-check "shared inputs: inputs.sh succeeds" test $? -eq 0
-check "  every input read from $OLD, none from $NEW" test "$(hosts)" == "$OLD"
-check "  the raw data alias resolved there once, and its dated release read with GitHub's digest" bash -c "
-  grep -qx 'raw_data_exact=data-raw-v2026.12.09' '$box/work-shared/_ci_outputs/input_identity.txt' &&
-  awk -F'\t' -v o='$OLD' '\$1 == \"data-raw-v2026.12.09\" && \$2 == \"data-raw-movement.tar.gz\" && \$3 == o && \$4 == \"shared\" {f = 1} END {exit !f}' '$box/work-shared/_ci_outputs/input_sources.tsv'"
-check "  the syphilis alias resolved there, its listed dated release read as historical" bash -c "
-  grep -qx 'syphilis_consumer_release=syphilis-manager-v2026.10.30' '$box/work-shared/_ci_outputs/input_identity.txt' &&
-  awk -F'\t' -v o='$OLD' '\$1 == \"syphilis-manager-v2026.10.30\" && \$2 == \"syphilis.manager.rdata\" && \$3 == o && \$4 == \"historical\" {f = 1} END {exit !f}' '$box/work-shared/_ci_outputs/input_sources.tsv'"
-host_of() { (cd "$root" && env SHARED_INPUTS_REPO="$1" DATA_REPO="$NEW" HISTORICAL_INPUTS="$box/list.tsv" bash -c 'source scripts/ci/manager_build.sh; input_host "$0"' "$2"); }
-check "  sections and baselines stay on $NEW" test "$(host_of "$OLD" hiv-sections-latest) $(host_of "$OLD" hiv-surveillance-manager-latest)" == "new $NEW new $NEW"
-check "  an odd SHARED_INPUTS_REPO is refused" bash -c "$(declare -f host_of); root='$root' box='$box' NEW='$NEW'; ! host_of 'not a repo' data-raw-latest 2>/dev/null"
 
 # A promotion while the build runs (review 12-22, #7): the syphilis alias moves on right after
 # it is first looked up. What is recorded and what is downloaded must be the same release.

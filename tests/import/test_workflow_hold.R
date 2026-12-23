@@ -42,6 +42,9 @@ promotion.kind <- function(name)
   paste("publication_cleared.sh", switch(name, "promote-census-manager.yml" = "census-promotion",
                                        "promote-hiv-surveillance-manager.yml" = "hiv-promotion", "syphilis-promotion"))
 open.writes <- c("build-syphilis-manager.yml" = "Auto-update spec")
+# Not publication: the jheem2 check's marker, one file naming the jheem2 commit it checked.
+MARKER <- list(workflow = "check-jheem2-dev.yml", step = "Record the commit as checked",
+               path = "${{ runner.temp }}/commit.txt")
 
 check.workflows <- function(dir) {
   failures <- character()
@@ -78,6 +81,8 @@ check.workflows <- function(dir) {
             (!identical(unname(open.writes[name]), step.names[[i]]) || !length(hold.build) || hold.build[[1]] > i || !gated(step)))
           fail(name, ": '", step.names[[i]], "' pushes commits")
         if (!publishes(step)) next
+        if (identical(name, MARKER$workflow) && identical(step.names[[i]], MARKER$step) &&
+            identical(step$with$path, MARKER$path)) next
         checked <- checked + 1L
         if (is.promote) {
           if (!length(hold.promote) || hold.promote[[1]] > i)

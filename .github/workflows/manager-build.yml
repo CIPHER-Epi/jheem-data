@@ -176,11 +176,6 @@ jobs:
             [[ -f "$CENSUS_DECLARATION" ]] || { echo "config.sh names a missing census declaration: $CENSUS_DECLARATION"; exit 1; }
             echo "CENSUS_DECLARATION=$CENSUS_DECLARATION" >> "$GITHUB_ENV"
           fi
-          # Optional (HIV, until syphilis moves): where its raw data and syphilis manager are published.
-          if [[ -n "${SHARED_INPUTS_REPO:-}" ]]; then
-            [[ "$SHARED_INPUTS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "config.sh names an odd SHARED_INPUTS_REPO"; exit 1; }
-            echo "SHARED_INPUTS_REPO=$SHARED_INPUTS_REPO" >> "$GITHUB_ENV"
-          fi
           # Optional (the census): the second file made from the merged manager, and its release.
           if [[ -n "${PAIRED_STEM:-}" ]]; then
             [[ -n "${PAIRED_FILE:-}" ]] || { echo "config.sh sets PAIRED_STEM without PAIRED_FILE"; exit 1; }

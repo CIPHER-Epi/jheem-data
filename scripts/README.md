@@ -3,13 +3,11 @@
 Scripts and workflows for building, validating, and publishing data managers.
 
 > **In this repository (CIPHER-Epi/jheem-data).** This code was imported from
-> `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md). **The census and the
-> HIV surveillance manager are built and promoted here since 2026-12-22.** Syphilis is still built
-> and promoted in `tfojo1/jheem_analyses` until it moves; publishing it from here is **on hold**
-> (`.github/publication-hold`): its upload script stops before it creates, moves or deletes a
-> release (`--dry-run` still works), its build publishes no release or artifact, and its promotion
-> stops. Until then the HIV build reads the raw data and the syphilis manager from
-> `tfojo1/jheem_analyses` (`SHARED_INPUTS_REPO` in `data_processing/hiv.surveillance.manager/ci/config.sh`).
+> `tfojo1/jheem_analyses`; see [`import/README.md`](../import/README.md). **All three managers are
+> built and promoted here:** the census and HIV since 2026-12-22, syphilis since 2026-12-23.
+> `.github/publication-hold` can hold any of them again. Checkouts of `jheem_analyses` that haven't
+> pulled since then, and its `shield-v2` branch until `master` is merged into it, still load the
+> last managers published in `tfojo1/jheem_analyses`, with no warning.
 
 ## How It Works
 
@@ -340,7 +338,7 @@ merge runs in CI, so there's no need to run `census.manager.merge.R` locally.
 census, `full-census-manager-latest`, verified against its SHA-256: ordinary sessions through
 `load.data.manager.from.cache("census.manager.rdata")`, and SHIELD and the HIV models when their
 `data_managers.csv` follows latest. Which file that is, is set in the analysis repository's
-`commoncode/data_manager_sources.json`. The HIV build (here and in `tfojo1/jheem_analyses`) and the
+`commoncode/data_manager_sources.json`. The HIV build and the
 syphilis and HIV section scripts read it too (`data_processing/census.manager/FULL_CENSUS_RELEASE`).
 Checkouts of the analysis repository that haven't pulled since 2026-12-22, including `shield-v2`
 until `master` is merged into it, still load the census from `tfojo1/jheem_analyses`, which no longer
