@@ -43,6 +43,21 @@ The same steps, with no SHIELD check:
 | **HIV** | `Rscript scripts/upload_hiv_sections.R Q:` | the **HIV Surveillance Manager** workflows | [guide](scripts/README.md#hiv-surveillance-manager) |
 | **Syphilis** | `Rscript scripts/upload_sections.R Q:` | the **Syphilis Manager** workflows | [guide](scripts/README.md#syphilis-manager) |
 
+**What the build checks.** An HIV build is compared with the promoted HIV manager, and its notes list
+what was removed, added or changed. A syphilis build is checked against its spec (the outcomes, years
+and strata it should have), not against the promoted data. Its notes show anything missing or new,
+but not changed numbers.
+
+**After promoting an HIV manager, or going back to an earlier one, refresh the copy on `Q:`.** The
+syphilis sections and merge read the HIV manager from there, and nothing updates it for you:
+
+```bash
+gh release download hiv-surveillance-manager-latest --repo CIPHER-Epi/jheem-data --pattern surveillance.manager.rdata --dir Q:/data_managers --clobber
+```
+
+If the syphilis build here should use it too, run `Rscript scripts/upload_manager_deps.R Q:`
+afterwards.
+
 **SHIELD v2 doesn't get a new syphilis manager yet.** Promoting one reaches everyone on `master` of
 `jheem_analyses`. The `shield-v2` branch keeps loading the last syphilis manager published in
 `tfojo1/jheem_analyses` (December 17), with no warning, until `master` has been merged into it. The
@@ -52,7 +67,7 @@ same goes for a new census.
 
 | In the Actions tab | What it does |
 |---|---|
-| **Build Census Manager**, **Build HIV Surveillance Manager**, **Build Syphilis Manager** | Build a manager from its uploaded sections, compare it with the promoted one, and publish a dated pre-release (when its hold allows) |
+| **Build Census Manager**, **Build HIV Surveillance Manager**, **Build Syphilis Manager** | Build a manager from its uploaded sections, check it (census and HIV against the promoted manager, syphilis against its spec), and publish it as a dated release (when its hold allows) |
 | **Promote Census Manager**, **Promote HIV Surveillance Manager**, **Promote Syphilis Manager** | Make a dated build the one people get (`-latest`) |
 | **Census SHIELD Check** | Started by Build Census Manager after each build. Start it by hand only to retry a check that gave no answer |
 | **Check jheem2 dev** | Runs by itself when jheem2's `dev` branch changes: builds the HIV manager with it, to catch a change that would break a build. Publishes no release |

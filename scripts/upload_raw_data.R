@@ -132,7 +132,11 @@ result <- system2("gh", c(
 ))
 if (result != 0) stop("Failed to create release. Check gh CLI authentication.")
 
+# The command that finishes the job if something below fails (a dated release is never reused)
+again <- paste0("  Rscript scripts/upload_raw_data.R ", nas_root, " ", version_tag, ".2")
+
 # Upload each tarball as an asset
+failed <- character()
 for (d in names(tarball_info)) {
     info <- tarball_info[[d]]
     cat(sprintf("Uploading %s (%s) ... ", info$name,
@@ -146,17 +150,28 @@ for (d in names(tarball_info)) {
 
     if (result != 0) {
         cat("FAILED\n")
-        warning("Failed to upload ", info$name, ". You can retry with:\n",
-                "  gh release upload ", release_tag, " --repo ", REPO, " ", info$path)
+        failed <- c(failed, info$name)
     } else {
         cat("OK\n")
     }
 }
 
-cat("\nDone. Release:", release_tag, "\n")
-
 # --- Update latest tag ---
 LATEST_TAG <- paste0(TAG_PREFIX, "-latest")
+
+# An incomplete release never becomes the default. The archives go with this R session, so
+# finishing means running this again.
+if (length(failed)) {
+    cat("\nERROR: not everything was uploaded to ", release_tag, ":\n",
+        paste0("  ", failed, "\n"),
+        LATEST_TAG, " was not changed, so builds still use the previous raw data.\n\n",
+        "To finish, run this again with a new tag:\n", again, "\n",
+        "Then delete the incomplete release, so that nobody builds from it:\n",
+        "  gh release delete ", release_tag, " --repo ", REPO, " --cleanup-tag --yes\n", sep = "")
+    quit(status = 1)
+}
+cat("\nDone. Release:", release_tag, "\n")
+
 cat("\nUpdating", LATEST_TAG, "to point to this release...\n")
 
 system2("gh", c("release", "delete", LATEST_TAG, "--repo", REPO,
@@ -167,7 +182,8 @@ latest_notes <- paste0(notes, "\n**Points to:** `", release_tag, "`\n")
 latest_notes_file <- file.path(tempdir(), "latest_release_notes.md")
 writeLines(latest_notes, latest_notes_file)
 
-# Create the latest release (no assets yet)
+# The latest release only names the dated one: builds read that line and download the dated
+# release's files.
 result <- system2("gh", c(
     "release", "create", LATEST_TAG,
     "--repo", REPO,
@@ -175,12 +191,9 @@ result <- system2("gh", c(
     "--notes-file", latest_notes_file
 ))
 if (result != 0) {
-    warning("Failed to create ", LATEST_TAG, " — versioned release is still available at ", release_tag)
-} else {
-    # Upload each tarball
-    for (d in names(tarball_info)) {
-        info <- tarball_info[[d]]
-        system2("gh", c("release", "upload", LATEST_TAG, "--repo", REPO, info$path))
-    }
-    cat("Done. Latest:", LATEST_TAG, "\n")
+    cat("\nERROR: ", release_tag, " is complete, but ", LATEST_TAG, " could not be made, so builds have no\n",
+        "default raw data. To finish, run this again with a new tag:\n", again, "\n",
+        "Until then, builds can use this upload by name: ", release_tag, "\n", sep = "")
+    quit(status = 1)
 }
+cat("Done. Latest:", LATEST_TAG, "\n")
