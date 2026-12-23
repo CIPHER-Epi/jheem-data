@@ -122,6 +122,9 @@ jobs:
       - name: The census release, its SHIELD check's answer and promotion (made-up releases)
         run: bash tests/import/test_census_release.sh
 
+      - name: Promoting an HIV or syphilis build (made-up releases)
+        run: bash tests/import/test_promote_manager.sh
+
       - name: The HIV build's own inputs (stub gh)
         run: bash tests/import/test_hiv_inputs.sh
 

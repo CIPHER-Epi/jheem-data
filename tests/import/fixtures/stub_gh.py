@@ -81,7 +81,7 @@ if args[0] == "api":
     opts, rest = options(args[1:], {"-H", "-X", "--jq", "--input"})
     path = rest[0]
     if "/contents/" in path:
-        # A file on a branch, raw (promote_census.sh reads main's publication hold). Served from
+        # A file on a branch, raw (the promote scripts read main's publication hold). Served from
         # STUB_MAIN_HOLD; anything else, or no such file, is a 404.
         need("repo-token")
         wanted = "repos/CIPHER-Epi/jheem-data/contents/.github/publication-hold?ref=main"

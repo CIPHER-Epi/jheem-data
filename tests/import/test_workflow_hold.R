@@ -4,7 +4,7 @@
 #     is not held (census-builds, hiv-builds or syphilis-builds);
 #   - in a promotion, a hold step (census-promotion, hiv-promotion or syphilis-promotion)
 #     that stops the job comes first.
-# A step also publishes if a script it runs does (scripts/ci/*.sh, such as promote_census.sh).
+# A step also publishes if a script it runs does (scripts/ci/*.sh, such as promote_manager.sh).
 # Also: the build and promote workflows run only when dispatched (or called), and while
 # held a build's run summary leaves out the data-quality detail. Each hold step is also
 # run, in a sandbox, against a held, a cleared, a missing, an empty, a directory and an
