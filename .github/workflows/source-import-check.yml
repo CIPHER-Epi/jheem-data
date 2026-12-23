@@ -110,6 +110,9 @@ jobs:
       - name: Publication hold in the upload scripts (stub gh)
         run: bash tests/import/test_publication_hold.sh
 
+      - name: An upload that fails never becomes the default (stub gh)
+        run: bash tests/import/test_upload_failures.sh
+
       - name: Publication hold in the workflows
         run: Rscript tests/import/test_workflow_hold.R
 

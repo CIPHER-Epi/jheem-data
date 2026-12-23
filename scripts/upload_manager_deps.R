@@ -126,7 +126,10 @@ result <- system2("gh", c(
 ))
 
 if (result != 0) {
-    warning("Failed to update ", LATEST_TAG, " — versioned release is still available at ", release_tag)
-} else {
-    cat("Done. Latest:", LATEST_TAG, "\n")
+    cat("\nERROR: ", release_tag, " is complete, but ", LATEST_TAG, " could not be made, so syphilis\n",
+        "builds have no default dependencies. To finish, run this again with a new tag:\n",
+        "  Rscript scripts/upload_manager_deps.R ", nas_root, " ", version_tag, ".2\n",
+        "Until then, builds can use this upload by name: ", release_tag, "\n", sep = "")
+    quit(status = 1)
 }
+cat("Done. Latest:", LATEST_TAG, "\n")

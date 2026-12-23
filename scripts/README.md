@@ -58,12 +58,11 @@ and record which dated release it used. Add `--dry-run` to check the files first
 Go to **Actions > Build Syphilis Manager > Run workflow** on GitHub, or:
 
 ```bash
-gh workflow run "Build Syphilis Manager" \
-  --repo CIPHER-Epi/jheem-data \
-  -f sections_release_tag=syphilis-sections-latest \
-  -f raw_data_release_tag=data-raw-v2026.03.10 \
-  -f deps_release_tag=data-managers-v2026.03.10
+gh workflow run "Build Syphilis Manager" --repo CIPHER-Epi/jheem-data
 ```
+
+Leave the inputs as they are: they take the latest sections, raw data and dependencies uploaded
+here, and the release notes record which dated releases those were.
 
 Additive structure changes (new outcomes, years, or stratifications) regenerate the spec
 automatically. If the validation reports a regression (something removed or changed) and
@@ -72,9 +71,8 @@ spec is committed and the release notes include a summary of what changed. Only 
 run from `main` publish a release or change the spec; a build from another branch is a
 check.
 
-While `.github/publication-hold` holds `syphilis-builds`, the build still merges,
-validates and (from `main`) updates the spec, but publishes no release, artifact or
-package cache. Its log and run summary show counts and results only; the validation
+While `.github/publication-hold` holds `syphilis-builds`, the build still merges and
+validates, but publishes no release, artifact or package cache and leaves the spec alone. Its log and run summary show counts and results only; the validation
 report stays on the runner. A failed build's summary names the log and the kind of error.
 
 #### Rebuilding an existing release
@@ -115,6 +113,12 @@ publishes, even once publishing is cleared.
 ### Reading the Build Results
 
 Each successful build creates a release like `syphilis-manager-v2026.03.11`.
+
+**The build checks the syphilis manager against its spec, not against the promoted manager.** The
+spec lists the outcomes, sources, years and strata it should have. So the notes tell you if
+something is missing or new, but not if numbers changed. (The HIV and census builds do list
+changed values.)
+
 The release notes contain:
 
 - **Build Info** — which inputs were used: the release each input was taken from and the
@@ -138,12 +142,12 @@ something is missing or changed unexpectedly. Warnings are informational
 
 ### Promoting a Syphilis Build
 
-After reviewing the quality report:
+After reviewing the quality report, promote the build you reviewed, by its tag:
 
 ```bash
 gh workflow run "Promote Syphilis Manager" \
   --repo CIPHER-Epi/jheem-data \
-  -f release_tag=syphilis-manager-v2026.03.11
+  -f release_tag=syphilis-manager-vYYYY.MM.DD
 ```
 
 This copies the manager to `syphilis-manager-latest`, which provides a
@@ -217,12 +221,12 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    itself errors or a common query stops working. Runs from branches other than
    `main` check everything but don't publish.
 
-4. **Promote:** after reviewing the notes,
+4. **Promote:** after reviewing the notes, promote the build you reviewed, by its tag:
 
    ```bash
    gh workflow run "Promote HIV Surveillance Manager" \
      --repo CIPHER-Epi/jheem-data \
-     -f release_tag=hiv-surveillance-manager-v2026.09.25
+     -f release_tag=hiv-surveillance-manager-vYYYY.MM.DD
    ```
 
    This copies the build to `hiv-surveillance-manager-latest`. The next time anyone
@@ -232,7 +236,8 @@ so there's no need to run `hiv.surveillance.manager.merge.R` locally.
    removals are intended. Leave out `release_tag` to promote the newest build; the
    run's title and summary name the release it promoted.
 
-5. **Refresh the shared copy.** Syphilis section builds and the syphilis merge read
+5. **Refresh the shared copy,** after every promotion, including one that goes back to an
+   earlier release. Syphilis section builds and the syphilis merge read
    the HIV manager from `Q:/data_managers/`, and CI doesn't write there:
 
    ```bash
