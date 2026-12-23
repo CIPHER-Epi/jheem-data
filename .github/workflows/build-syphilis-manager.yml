@@ -171,12 +171,18 @@ jobs:
           for tag in "$SECTIONS_RELEASE" "$RAW_RELEASE" "$DEPS_RELEASE" ${REFERENCE_TAG:+"$REFERENCE_TAG"}; do
             resolve_input "$tag"
           done
-          for pair in "$SECTIONS_RELEASE:Snapshot" "$RAW_RELEASE:Points to" "$DEPS_RELEASE:Points to"; do
-            tag=${pair%%:*}
-            [[ "$tag" == *latest* ]] || continue
-            dated=$(dated_release "$tag" "${pair#*:}")
-            [[ -n "$dated" ]] || { echo "Alias $tag on $DATA_REPO names no dated release"; exit 1; }
-            resolve_input "$dated"
+          # Each alias is resolved once, here; the raw data and dependencies are then downloaded
+          # from the dated release it names, so a new upload during the build can't give the
+          # recorded release and the files different dates (review 12-22, #7), and those
+          # aliases need hold no files. (Sections are checked against their snapshot below.)
+          for item in "SECTIONS:$SECTIONS_RELEASE:Snapshot" "RAW:$RAW_RELEASE:Points to" "DEPS:$DEPS_RELEASE:Points to"; do
+            IFS=: read -r name tag label <<< "$item"
+            dated=$(dated_release "$tag" "$label")
+            if [[ "$tag" == *latest* ]]; then
+              [[ -n "$dated" ]] || { echo "Alias $tag on $DATA_REPO names no dated release"; exit 1; }
+              resolve_input "$dated"
+            fi
+            echo "${name}_EXACT=$dated" >> "$GITHUB_ENV"
           done
 
       - name: Checkout jheem2
@@ -293,7 +299,7 @@ jobs:
           set -euo pipefail
           source scripts/ci/manager_build.sh
           mkdir -p _ci_inputs/raw
-          fetch_matching "$RAW_RELEASE" _ci_inputs/raw "data-raw-*.tar.gz"
+          fetch_matching "$RAW_EXACT" _ci_inputs/raw "data-raw-*.tar.gz"
           for f in _ci_inputs/raw/data-raw-*.tar.gz; do
             tar -xzf "$f" -C _ci_inputs/raw --no-same-owner --no-same-permissions --delay-directory-restore
           done
@@ -306,7 +312,7 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci/manager_build.sh
-          fetch_input "$DEPS_RELEASE" _ci_inputs/deps
+          fetch_input "$DEPS_EXACT" _ci_inputs/deps
           echo "Dependency files:"
           ls -lh _ci_inputs/deps/
 
@@ -320,15 +326,7 @@ jobs:
           source scripts/ci/manager_build.sh
           mkdir -p _ci_outputs
 
-          # The dated release a *-latest alias copies, named on its "Points to" line (raw
-          # data, dependencies) or "Snapshot" line (sections uploaded since 2026-10-28).
-          exact() {  # <tag> <label>
-            if [[ "$1" != *latest* ]]; then echo "$1"; return; fi
-            local dated
-            dated=$(dated_release "$1" "$2")
-            echo "${dated:-none}"
-          }
-          SECTIONS_EXACT=$(exact "$SECTIONS_RELEASE" Snapshot)
+          # SECTIONS_EXACT, RAW_EXACT and DEPS_EXACT: the dated releases, from Resolve the inputs.
           # Sections taken through the alias must also match the snapshot it names (the
           # digests it publishes; the files are not downloaded again).
           if [[ "$SECTIONS_EXACT" != none && "$SECTIONS_EXACT" != "$SECTIONS_RELEASE" ]]; then
@@ -363,9 +361,9 @@ jobs:
             echo "sections_published_at=$(gh release view "$SECTIONS_RELEASE" --repo "$(input_host "$SECTIONS_RELEASE" | cut -d' ' -f2)" --json publishedAt -q .publishedAt)"
             echo "sections_files_sha256=$(cd _ci_inputs/sections && sha256sum syphilis.manager_section*.rdata | sha256sum | cut -d' ' -f1)"
             echo "raw_data_release=$RAW_RELEASE"
-            echo "raw_data_exact=$(exact "$RAW_RELEASE" "Points to")"
+            echo "raw_data_exact=$RAW_EXACT"
             echo "deps_release=$DEPS_RELEASE"
-            echo "deps_exact=$(exact "$DEPS_RELEASE" "Points to")"
+            echo "deps_exact=$DEPS_EXACT"
             sha256sum _ci_inputs/sections/*.rdata _ci_inputs/raw/*.tar.gz _ci_inputs/deps/*
           } > _ci_outputs/input_identity.txt
           cat _ci_outputs/input_identity.txt

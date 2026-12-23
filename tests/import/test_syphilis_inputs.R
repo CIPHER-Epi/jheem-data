@@ -106,11 +106,14 @@ run_steps <- function(inputs, list_file = full_list, until = length(INPUT_STEPS)
   env <- c(defaults[setdiff(names(defaults), names(inputs))], inputs,
            PATH = paste(bin, Sys.getenv("PATH"), sep = ":"), GH_STUB_BOX = box, GH_TOKEN = "fixture",
            REPO = NEW, DATA_REPO = NEW, GITHUB_SHA = strrep("0", 40), GITHUB_STEP_SUMMARY = file.path(ws, "summary.md"),
-           GITHUB_REPOSITORY = NEW)
+           GITHUB_REPOSITORY = NEW, GITHUB_ENV = file.path(ws, "github_env"))
+  file.create(file.path(ws, "github_env"))
   results <- character()
   for (i in seq_len(until)) {
     if (!is.null(fail_lookup) && identical(INPUT_STEPS[[i]], fail_lookup$from)) writeLines(fail_lookup$tag, file.path(box, "fail_api"))
     f <- file.path(ws, sprintf("step%02d.sh", i)); writeLines(scripts[[i]], f)
+    for (line in readLines(file.path(ws, "github_env")))  # what earlier steps exported, as GitHub passes it on
+      env[[sub("=.*$", "", line)]] <- sub("^[^=]*=", "", line)
     old <- setwd(ws)
     code <- system2("env", c(paste0(names(env), "=", shQuote(env)), "bash", "-e", f),
                     stdout = file.path(ws, sprintf("step%02d.log", i)), stderr = file.path(ws, sprintf("step%02d.log", i)))
@@ -141,9 +144,10 @@ expect("routine defaults with no releases here stop at 'Resolve the inputs', nev
 release(NEW, "syphilis-sections-v2026.12.10", sections())
 release(NEW, "syphilis-sections-latest", sections(), body = "**Snapshot:** `syphilis-sections-v2026.12.10`")
 release(NEW, "data-raw-v2026.12.10", raw = c("movement", "syphilis"))
-release(NEW, "data-raw-latest", raw = c("movement", "syphilis"), body = "**Points to:** `data-raw-v2026.12.10`")
+# The raw data and dependency aliases only point to the dated releases: they hold no files.
+release(NEW, "data-raw-latest", body = "**Points to:** `data-raw-v2026.12.10`")
 release(NEW, "data-managers-v2026.12.10", deps)
-release(NEW, "data-managers-latest", deps, body = "**Points to:** `data-managers-v2026.12.10`")
+release(NEW, "data-managers-latest", body = "**Points to:** `data-managers-v2026.12.10`")
 r <- run_steps(list())
 expect("routine defaults read every input from this repository and record the dated releases behind the aliases",
        is.na(r$failed_at) && identical(r$hosts, NEW) && all(sources(r)$kind == "new") &&
