@@ -59,10 +59,12 @@ cat("=== Scanning", data_raw, "===\n\n")
 
 top_dirs <- list.dirs(data_raw, recursive = FALSE, full.names = FALSE)
 tarball_info <- list()
+source_files <- list()  # what each archive must hold
 
 for (d in top_dirs) {
     full_path <- file.path(data_raw, d)
-    files <- list.files(full_path, recursive = TRUE)
+    files <- list.files(full_path, recursive = TRUE, all.files = TRUE)
+    source_files[[d]] <- file.path("data_raw", d, files)
     total_bytes <- sum(file.info(file.path(full_path, files))$size, na.rm = TRUE)
     cat(sprintf("  %s/ (%d files, %s)\n", d, length(files),
                 format(structure(total_bytes, class = "object_size"), units = "auto")))
@@ -70,15 +72,45 @@ for (d in top_dirs) {
 
 cat("\n=== Compressing each subdirectory ===\n\n")
 
+# Make one archive and read it back. Returns what is wrong with it, or "" if nothing is.
+# R uses its own tar unless the "tar" environment variable names a program. Its own skips a file
+# it can't find and still reports success, so the archive's list is compared with the files on the
+# drive. The same tar reads it back: R's own can't read every archive that another tar makes.
+make_archive <- function(path, dir, files) {
+    old_wd <- setwd(nas_root)
+    on.exit(setwd(old_wd))
+    program <- Sys.getenv("tar")
+    if (!nzchar(program)) program <- "internal"
+    status <- tar(path, files = file.path("data_raw", dir), compression = "gzip", tar = program)
+    if (status != 0) return(paste("tar stopped with error", status))
+    listed <- untar(path, list = TRUE, tar = program)
+    if (!is.null(attr(listed, "status"))) return("it can't be read back")
+    # Another tar may print unusual names differently, so its files are only counted.
+    absent <- if (program == "internal") sum(!files %in% listed)
+              else length(files) - sum(!grepl("/$", listed))
+    if (absent > 0) return(paste(absent, "of", length(files), "files are missing from it"))
+    ""
+}
+
 for (d in top_dirs) {
     tarball_name <- paste0("data-raw-", d, ".tar.gz")
     tarball_path <- file.path(tempdir(), tarball_name)
 
     cat(sprintf("Compressing %s/ ... ", d))
 
-    old_wd <- setwd(nas_root)
-    tar(tarball_path, files = file.path("data_raw", d), compression = "gzip")
-    setwd(old_wd)
+    warned <- character()
+    problem <- withCallingHandlers(
+        tryCatch(make_archive(tarball_path, d, source_files[[d]]), error = conditionMessage),
+        warning = function(w) warned <<- c(warned, conditionMessage(w)))
+    if (nzchar(problem)) {
+        warned <- grep("not portable|GNU extension", unique(warned), value = TRUE, invert = TRUE)
+        cat("FAILED\n\nERROR: ", tarball_name, " was not made properly: ", problem, "\n",
+            if (length(warned)) paste0("  ", head(warned, 5), "\n"),
+            "Nothing was uploaded, and builds still use the previous raw data.\n",
+            "Check that ", nas_root, " is still connected and that there is free space in\n  ", tempdir(),
+            "\nthen run this again.\n", sep = "")
+        quit(status = 1)
+    }
 
     tarball_size <- file.info(tarball_path)$size
     cat(sprintf("%s\n", format(structure(tarball_size, class = "object_size"), units = "auto")))

@@ -187,6 +187,23 @@ for late in "" yes; do
   check "  and so does its summary" has "$work/record-summary.md" "Do not promote $A"
 done
 unset GH_FAIL_UPLOAD_LATE
+# What Promote would still accept is taken away, if GitHub lets it.
+says() { [[ "$(grep -F '**SHIELD check:**' "$releases/$A/body.md")" == '**SHIELD check:** '$1 ]]; }  # the one line, as a pattern
+reset; GH_FAIL_UPLOAD="" record pass; unsaved fail
+check "a fail that can't be saved: the earlier pass is removed" test ! -e "$releases/$A/assets/shield_check.json"
+check "  the notes say it failed, and not to promote it" says "FAILED, *Do not promote it, even with a written reason*"
+refused "  so Promote no longer accepts the earlier pass" "there is no SHIELD check result"
+GH_FAIL_UPLOAD="" record inconclusive "no answer within 50 minutes"
+check "  a later check with no answer leaves that line in the notes" says "FAILED, *gave no answer (no answer within 50 minutes)"
+GH_FAIL_UPLOAD="" record pass
+check "  a later pass replaces it" says "pass, *"
+export GH_FAIL_CHANGE=yes; unsaved fail
+check "nor can the pass be removed or the notes changed: both were tried" test "$(grep -cE '^(delete-asset|edit)' "$GH_LOG")" -eq 2
+check "  the notes are as they were" says "pass, *"
+check "  and the run still says the earlier pass must not be used" has "$work/record-summary.md" "an earlier pass shown there must not be used"
+unset GH_FAIL_CHANGE
+GH_FAIL_UPLOAD="" record fail; unsaved fail
+check "a second fail that can't be saved leaves the first one recorded" recorded fail
 check "a pass that can't be saved: the run fails and says to check again" unsaved pass
 check "  without calling it a fail" lacks "$work/record.txt" "FAILED"
 unset GH_FAIL_UPLOAD
@@ -259,6 +276,7 @@ refused "a blank reason and no tag: treated as neither" "no SHIELD check result 
 
 # Newest by default; an interrupted promotion; going back
 reset; record pass
+GH_FAIL_LIST="$A.3" refused "blank tag, and the list of releases fails part way" "could not be read to the end" ""
 refused "blank tag: the newest build, which has no result" "no SHIELD check result for $A.3" ""
 check "the blank tag's pair was the newest" has "$work/promote.txt" "the newest build is $A.3"
 GH_FAIL_CREATE=census-manager-latest GH_FAIL_TIMES=3 check "making an alias fails three times, then works: promoted" promote "$A"

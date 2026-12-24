@@ -114,8 +114,31 @@ save() {  # <tag> <file>
   return 1
 }
 
+# Replace the SHIELD line in a release's notes, for people. (The record is what Promote reads.)
+note() {  # <tag> <line> <work dir>
+  gh release view "$1" --repo "$REPO" --json body --jq .body > "$3/body.md" && [[ -s "$3/body.md" ]] \
+    && tr -d '\r' < "$3/body.md" \
+      | LINE="$2" awk '/^\*\*SHIELD check:\*\*/ && !done {print ENVIRON["LINE"]; done = 1; next} {print}' > "$3/notes.md" \
+    && gh release edit "$1" --repo "$REPO" --notes-file "$3/notes.md"
+}
+
+# A fail that could not be saved: take away an earlier pass, which Promote would still accept, and
+# say so in the notes. Neither goes through the address uploads use, so they may work when an
+# upload doesn't. An earlier fail stays: Promote refuses it already.
+withdraw() {  # <tag> <work dir> <run url>
+  mkdir -p "$2/old"
+  gh release download "$1" --repo "$REPO" --pattern shield_check.json --dir "$2/old" --clobber 2> /dev/null || true
+  if [[ "$(jq -r .result "$2/old/shield_check.json" 2> /dev/null)" != fail ]]; then
+    gh release delete-asset "$1" shield_check.json --repo "$REPO" --yes \
+      && echo "Removed the earlier answer from $1" || echo "No earlier answer was removed from $1"
+  fi
+  note "$1" "$UNSAVED, $(date -u +%Y-%m-%d), [run]($3), but that could not be saved as this release's record. Do not promote it, even with a written reason, until the check has been run again and passed" "$2" \
+    && echo "The notes of $1 now say it failed" || echo "The notes of $1 could not be changed"
+}
+UNSAVED="**SHIELD check:** FAILED"
+
 record() {  # <pair.json> <answer.json> <run url>
-  local tag dir result detail line prev="" prev_line="" today
+  local tag dir result detail line prev="" prev_line="" unsaved today
   result=$(jq -r .result "$2"); detail=$(jq -r '.detail // ""' "$2"); tag=$(jq -r .smaller.tag "$1")
   [[ "$result" =~ ^(pass|fail|inconclusive)$ ]] || stop "unexpected result '$result'"
   dir=$(mktemp -d); today=$(date -u +%Y-%m-%d)
@@ -142,21 +165,26 @@ record() {  # <pair.json> <answer.json> <run url>
     else
       line="**SHIELD check:** no answer${detail:+ ($detail)}, $today, [run]($3)"
     fi
+    # A fail that is only in the notes (see withdraw) came after whatever is recorded: keep it.
+    unsaved=$(gh release view "$tag" --repo "$REPO" --json body --jq .body | tr -d '\r' | grep -m1 -F "$UNSAVED" || true)
+    if [[ -n "$unsaved" ]]; then
+      line="${unsaved%%; a check on *}; a check on $today gave no answer${detail:+ ($detail)}" prev=""
+    fi
   else
     cp "$dir/answer.json" "$dir/shield_check.json"
     if ! save "$tag" "$dir/shield_check.json"; then
       [[ "$result" == fail ]] || stop "the $result could not be saved on $tag. Run the Census SHIELD Check workflow again with this tag."
-      # Promote reads the record, so it can't know about this fail: say so where people look.
+      # Promote reads the record, so it can't know about this fail: say so where people look, and
+      # try to take away an earlier pass.
       line="The SHIELD check of $tag FAILED, and that could not be saved on the release. Do not promote $tag: an earlier pass shown there must not be used, and neither must a written reason. Run the Census SHIELD Check workflow again with this tag."
       echo "::error::$line"
       echo "**$line**" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      withdraw "$tag" "$dir" "$3"
       exit 1
     fi
     line="**SHIELD check:** $result${detail:+ ($detail)}, $today, [run]($3)"
   fi
-  gh release view "$tag" --repo "$REPO" --json body --jq .body | tr -d '\r' \
-    | LINE="$line" awk '/^\*\*SHIELD check:\*\*/ && !done {print ENVIRON["LINE"]; done = 1; next} {print}' > "$dir/notes.md"
-  gh release edit "$tag" --repo "$REPO" --notes-file "$dir/notes.md"
+  note "$tag" "$line" "$dir"
   rm -rf "$dir"
   if [[ "$result" == inconclusive && -n "$prev" ]]; then
     echo "Recorded on $tag: no answer this time; the earlier $prev stands"

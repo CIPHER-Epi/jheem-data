@@ -33,19 +33,21 @@ kind="$1-promotion" latest="$stem-latest"
 [[ "${GITHUB_REF:-}" == refs/heads/main ]] \
   || stop "Promote runs from main only; this run is from ${GITHUB_REF:-an unknown ref}. Start it again with main selected."
 
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 tag="${REQUESTED_TAG:-}"; tag="${tag//[[:space:]]/}"
 if [[ -z "$tag" ]]; then
   [[ "${REVIEWED_REMOVALS:-}" != true ]] \
     || stop "ticking the review box needs the tag of the build you reviewed: blank means the newest build, which may be another one."
-  # The newest by the date in its tag (not when it was published).
-  tag=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' \
-    | grep -E "^$stem-v[0-9][0-9.]*\$" | sort -V | tail -n 1 || true)
+  # The newest by the date in its tag (not when it was published). The whole list first: part of
+  # one could make an older build look like the newest.
+  gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' > "$work/tags.txt" \
+    || stop "the list of releases could not be read to the end, so the newest build isn't known. Try again, or give a tag."
+  tag=$(grep -E "^$stem-v[0-9][0-9.]*\$" "$work/tags.txt" | sort -V | tail -n 1 || true)
   echo "No tag given; the newest build is ${tag:-missing}"
   [[ -n "$tag" ]] || stop "there is no $stem-v* release to promote"
 fi
 [[ "$tag" =~ $allowed ]] || stop "'$tag' is not a dated $name release ($stem-vYYYY.MM.DD)"
 
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 gh api "repos/$REPO/releases/tags/$tag" > "$work/release.json" 2> /dev/null || stop "release $tag was not found on $REPO"
 mkdir "$work/assets"
 gh release download "$tag" --repo "$REPO" --dir "$work/assets" --clobber || stop "the files of $tag could not be downloaded"
@@ -56,11 +58,11 @@ fi
 (cd "$work/assets" && sha256sum -c --quiet ../published.txt) || stop "a file of $tag does not match its published digest"
 [[ -f "$work/assets/$file" ]] || stop "$tag does not hold $file"
 sums="$work/assets/SHA256SUMS.txt"
-if [[ "$1" == hiv ]] && ! grep -qF "  $file" "$sums" 2> /dev/null; then
-  stop "$tag has no SHA256SUMS.txt that lists $file"
-fi
-if [[ -f "$sums" ]]; then
-  (cd "$work/assets" && sha256sum -c --quiet SHA256SUMS.txt) || stop "a file of $tag does not match its SHA256SUMS.txt"
+if [[ "$1" == hiv || -f "$sums" ]]; then
+  listed=$(grep -cE "^[0-9a-f]{64}  ${file//./\\.}\$" "$sums" 2> /dev/null || true)
+  [[ "$listed" == 1 ]] || stop "$tag has no SHA256SUMS.txt that lists $file exactly once"
+  # --strict: a line that isn't a checksum is an error, not a warning.
+  (cd "$work/assets" && sha256sum -c --strict --quiet SHA256SUMS.txt) || stop "a file of $tag does not match its SHA256SUMS.txt"
 fi
 
 if [[ "$1" == hiv && "$tag" == "$stem"-v* ]]; then

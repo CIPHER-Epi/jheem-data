@@ -11,7 +11,7 @@ shared	applications/EHE/ehe_ontology_mappings.R	Application-owned (blob 0f9f945a
 edited	scripts/upload_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
 edited	scripts/upload_hiv_sections.R	Releases go to this repository; publication hold before the first write (dry run unchanged)
 edited	scripts/upload_census_sections.R	Releases go to this repository; publication hold (census-sections, its own kind) before the first write (dry run unchanged)
-edited	scripts/upload_raw_data.R	Releases go to this repository; publication hold before any release lookup, archive or upload; stops before moving data-raw-latest if a file failed to upload, and data-raw-latest only names the dated release
+edited	scripts/upload_raw_data.R	Releases go to this repository; publication hold before any release lookup, archive or upload; stops before moving data-raw-latest if a file failed to upload, and data-raw-latest only names the dated release; each archive is read back and checked against the drive before the release is made
 edited	scripts/upload_manager_deps.R	Releases go to this repository; publication hold before the first write; stops with an error if data-managers-latest can't be made
 edited	.github/create-releases.sh	Publication hold before the release is created; link to this repository
 edited	scripts/section_provenance.R	Provenance names this checkout and counts commits against origin/main
