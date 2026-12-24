@@ -8,7 +8,9 @@ behaves: pass, fail, inconclusive, cancelled, two-answers, contradicts, never-en
 refused, no-id. $GH_FAIL_CREATE names a tag whose creation fails once the old one is gone;
 $GH_FAIL_UPLOAD names a file whose upload to a release fails, after the old copy is gone too if
 $GH_FAIL_UPLOAD_LATE is set (--clobber deletes, then uploads). Each fails every time, or only
-the first $GH_FAIL_TIMES times since $GH_LOG was last emptied.
+the first $GH_FAIL_TIMES times since $GH_LOG was last emptied. $GH_FAIL_LIST names a release on
+the page where listing the releases fails, after the others have been printed; $GH_FAIL_CHANGE
+makes deleting a release's file and editing its notes fail.
 """
 import hashlib, json, os, shutil, subprocess, sys
 
@@ -110,8 +112,11 @@ if args[0] == "api":
             found = listing(repo, tail[1]) or die("HTTP 404")
         else:
             base = os.path.join(store, repo.replace("/", "__"))
-            found = [listing(repo, t) for t in sorted(os.listdir(base))]
+            unread = env.get("GH_FAIL_LIST")
+            found = [listing(repo, t) for t in sorted(os.listdir(base)) if t != unread]
         show(found, opts.get("--jq"))
+        if not tail and unread:
+            die("HTTP 502")
     sys.exit(0)
 
 if args[0] != "release":
@@ -150,8 +155,15 @@ elif action == "upload":
                 os.remove(os.path.join(d, "assets", n))
             die("HTTP 502")
         shutil.copy(f, os.path.join(d, "assets"))
+elif action == "delete-asset":
+    log("delete-asset", tag, files[0])
+    if env.get("GH_FAIL_CHANGE") or not os.path.exists(os.path.join(d, "assets", files[0])):
+        die("HTTP 502")
+    os.remove(os.path.join(d, "assets", files[0]))
 elif action == "edit":
     log("edit", tag)
+    if env.get("GH_FAIL_CHANGE"):
+        die("HTTP 502")
     shutil.copy(opts["--notes-file"], os.path.join(d, "body.md"))
 elif action == "delete":
     if not os.path.isdir(d):

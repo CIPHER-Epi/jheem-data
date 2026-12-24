@@ -29,18 +29,20 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 [[ "${GITHUB_REF:-}" == refs/heads/main ]] \
   || stop "Promote runs from main only; this run is from ${GITHUB_REF:-an unknown ref}. Start it again with main selected."
 
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 tag="${REQUESTED_TAG//[[:space:]]/}"
 if [[ -z "$tag" ]]; then
   [[ "${REVIEWED_CHANGES:-}" != true && -z "${NO_CHECK_REASON//[[:space:]]/}" ]] \
     || stop "ticking the review box or giving a reason needs the tag of the build you reviewed: blank means the newest build, which may be another one."
-  # The newest by the date in its tag (not when it was published).
-  tag=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' \
-    | grep -E '^census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+  # The newest by the date in its tag (not when it was published). The whole list first: part of
+  # one could make an older build look like the newest.
+  gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' > "$work/tags.txt" \
+    || stop "the list of releases could not be read to the end, so the newest build isn't known. Try again, or give a tag."
+  tag=$(grep -E '^census-manager-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' "$work/tags.txt" | sort -V | tail -n 1 || true)
   echo "No tag given; the newest build is ${tag:-missing}"
   [[ -n "$tag" ]] || stop "there is no census-manager-v* release to promote"
 fi
 
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 bash "$here/census_pair.sh" verify "$tag" "$work/pair" || stop "these releases can't be promoted"
 pair="$work/pair/pair.json"
 full_tag=$(jq -r .full.tag "$pair") smaller_tag=$(jq -r .smaller.tag "$pair")

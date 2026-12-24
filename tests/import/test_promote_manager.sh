@@ -76,6 +76,11 @@ refused "an HIV tag given to syphilis" "is not a dated Syphilis" syphilis $H-v20
 refused "the alias itself" "is not a dated Syphilis" syphilis $S-latest
 refused "a release that isn't there" "was not found" syphilis $S-v2030.01.01
 refused "an HIV build that needs review, not reviewed" "review box ticked" hiv $H-v2027.01.12 false
+# With no tag, part of the list of releases must not pass for all of it.
+GH_FAIL_LIST=$S-v2027.01.05.2 refused "syphilis, no tag, and the list fails before the newest build" "could not be read to the end" syphilis
+mv "$releases/$H-v2027.01.12" "$work/later"; release $H-v2027.01.13 surveillance.manager.rdata false
+GH_FAIL_LIST=$H-v2027.01.13 refused "HIV, the same" "could not be read to the end" hiv
+rm -r "${releases:?}/${H:?}-v2027.01.13"; mv "$work/later" "$releases/$H-v2027.01.12"
 # A review is about the build someone read, so it needs that build's tag.
 refused "the review box ticked, no tag" "needs the tag of the build you reviewed" hiv "" true
 refused "the review box ticked, a tag of spaces" "needs the tag of the build you reviewed" hiv "  " true
@@ -84,6 +89,23 @@ release $H-v2027.01.02 surveillance.manager.rdata; refused "an HIV build that do
 release $H-v2027.01.03 surveillance.manager.rdata false; echo changed >> "$releases/$H-v2027.01.03/assets/surveillance.manager.rdata"
 refused "an HIV file that doesn't match the build's checksums" "does not match its SHA256SUMS.txt" hiv $H-v2027.01.03
 rm "$releases/$H-v2027.01.03/assets/SHA256SUMS.txt"; refused "an HIV release without checksums" "has no SHA256SUMS.txt" hiv $H-v2027.01.03
+# The list must have the manager itself, once, and nothing that isn't a checksum. (GitHub's own
+# digests match in all of these: they are of whatever was uploaded.)
+listed() { release $H-v2027.01.03 surveillance.manager.rdata false; d="$releases/$H-v2027.01.03/assets"; }
+listed; mv "$d/surveillance.manager.rdata" "$d/surveillance.manager.rdata.old"
+(cd "$d" && sha256sum build_status.json surveillance.manager.rdata.old > SHA256SUMS.txt); echo changed > "$d/surveillance.manager.rdata"
+refused "an HIV list with only a file whose name starts the same" "lists surveillance.manager.rdata exactly once" hiv $H-v2027.01.03
+rm "${d:?}/surveillance.manager.rdata.old"
+listed; sed 's/^[0-9a-f]*\(  surveillance\)/not-a-checksum\1/' "$d/SHA256SUMS.txt" > "$work/list"; cp "$work/list" "$d/SHA256SUMS.txt"
+refused "an HIV list whose line for the manager isn't a checksum" "lists surveillance.manager.rdata exactly once" hiv $H-v2027.01.03
+listed; echo "not a checksum line" >> "$d/SHA256SUMS.txt"
+refused "an HIV list with another line that isn't a checksum" "does not match its SHA256SUMS.txt" hiv $H-v2027.01.03
+listed; grep surveillance "$d/SHA256SUMS.txt" > "$work/line"; cat "$work/line" >> "$d/SHA256SUMS.txt"
+refused "an HIV list with the manager twice" "lists surveillance.manager.rdata exactly once" hiv $H-v2027.01.03
+release $S-v2027.01.03 syphilis.manager.rdata false; grep -v syphilis "$releases/$S-v2027.01.03/assets/SHA256SUMS.txt" > "$work/list"
+cp "$work/list" "$releases/$S-v2027.01.03/assets/SHA256SUMS.txt"
+refused "a syphilis list without the manager" "lists syphilis.manager.rdata exactly once" syphilis $S-v2027.01.03
+rm -r "${releases:?}/${S:?}-v2027.01.03"
 release $S-v2027.01.03 other.rdata; refused "a release without the manager" "does not hold syphilis.manager.rdata" syphilis $S-v2027.01.03
 rm -r "$releases/$H-v2027.01.02" "$releases/$H-v2027.01.03" "$releases/$S-v2027.01.03"
 # A download that differs from the digest GitHub publishes, and a file with no digest.
